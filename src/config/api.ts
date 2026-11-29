@@ -376,21 +376,30 @@ export async function executeApiFetch(
       // NEVER silently fall back to the older Vercel Production backend for Preview auth requests.
       res = await fetch(sameOriginPath, sameOriginInit);
 
-      // For idempotent GET requests only (e.g. /api/auth/lockout-status), retry once briefly
-      // if AI Studio nginx served the transient /warmup.html page while Express was booting.
+      // For idempotent GET requests only, retry briefly up to 2 times if AI Studio's proxy
+      // returned transient /warmup.html or a non-JSON 502/503/504 gateway page while Express was booting.
       if (method === 'GET') {
-        const ct = (res.headers?.get?.('content-type') || '').toLowerCase();
-        if (ct.includes('text/html')) {
-          try {
-            const previewText = await res.clone().text();
-            if (isNginxWarmupHtmlBody(previewText)) {
-              retryCount += 1;
-              await new Promise((r) => setTimeout(r, 600));
-              res = await fetch(sameOriginPath, sameOriginInit);
+        const retryDelays = [600, 1200];
+        for (const delayMs of retryDelays) {
+          const ct = (res.headers?.get?.('content-type') || '').toLowerCase();
+          const isNonJsonGatewayError =
+            (res.status === 502 || res.status === 503 || res.status === 504) &&
+            !ct.includes('application/json');
+          let isWarmupHtml = false;
+          if (!isNonJsonGatewayError && ct.includes('text/html')) {
+            try {
+              const previewText = await res.clone().text();
+              isWarmupHtml = isNginxWarmupHtmlBody(previewText);
+            } catch {
+              isWarmupHtml = false;
             }
-          } catch {
-            // Leave original response intact
           }
+          if (!isNonJsonGatewayError && !isWarmupHtml) {
+            break;
+          }
+          retryCount += 1;
+          await new Promise((r) => setTimeout(r, delayMs));
+          res = await fetch(sameOriginPath, sameOriginInit);
         }
       }
     } else {
