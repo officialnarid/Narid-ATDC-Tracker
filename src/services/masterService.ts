@@ -10,10 +10,7 @@ import {
 } from '../types';
 import { sendServerAuditEvent, getAuthHeaders, fetchAuditLogs } from './auditService';
 import { apiFetchJson } from '../config/api';
-import {
-  findCaseInsensitiveMasterDuplicate,
-  normalizeWhitespaceAndUnicode,
-} from '../utils/excelMasterNormalizer';
+import { normalizeWhitespaceAndUnicode } from '../utils/excelMasterNormalizer';
 
 export const DEFAULT_SETTINGS: SystemSetting = {
   id: 'global',
@@ -130,21 +127,55 @@ export async function initializeMasterData(): Promise<void> {
   return;
 }
 
-// System Settings (authenticated server API)
+export interface AllMastersPayload {
+  floors: Floor[];
+  sections: Section[];
+  departments: Department[];
+  shifts: Shift[];
+  settings: SystemSetting | null;
+}
+
+/**
+ * Loads floors, sections, departments, shifts, and settings in ONE authenticated request.
+ * Never fabricates hardcoded DEFAULT_* arrays on API failure or empty DB state.
+ */
+export async function getAllMasters(): Promise<AllMastersPayload> {
+  const headers = await getAuthHeaders();
+  const data = await apiFetchJson<{
+    success: boolean;
+    floors?: Floor[];
+    sections?: Section[];
+    departments?: Department[];
+    shifts?: Shift[];
+    settings?: SystemSetting | null;
+  }>(
+    '/api/masters/all',
+    { method: 'GET', headers },
+    'Failed to load organization & shift master data.',
+    { preferSameOriginInPreview: true }
+  );
+
+  const floors = Array.isArray(data.floors)
+    ? [...data.floors].sort((a, b) => (a.order || 0) - (b.order || 0))
+    : [];
+  const sections = Array.isArray(data.sections) ? data.sections : [];
+  const departments = Array.isArray(data.departments) ? data.departments : [];
+  const shifts = Array.isArray(data.shifts) ? data.shifts : [];
+  const settings = data.settings ? { ...DEFAULT_SETTINGS, ...data.settings } : null;
+
+  return { floors, sections, departments, shifts, settings };
+}
+
+// System Settings (authenticated server API — never masks errors with fake defaults)
 export async function getSystemSettings(): Promise<SystemSetting> {
-  try {
-    const headers = await getAuthHeaders();
-    const data = await apiFetchJson<{ success: boolean; settings?: SystemSetting | null }>(
-      '/api/masters/settings',
-      { method: 'GET', headers },
-      'Failed to load system settings.',
-      { preferSameOriginInPreview: true }
-    );
-    return data.settings ? { ...DEFAULT_SETTINGS, ...data.settings } : DEFAULT_SETTINGS;
-  } catch (error) {
-    console.error('Error loading system settings:', error);
-    return DEFAULT_SETTINGS;
-  }
+  const headers = await getAuthHeaders();
+  const data = await apiFetchJson<{ success: boolean; settings?: SystemSetting | null }>(
+    '/api/masters/settings',
+    { method: 'GET', headers },
+    'Failed to load system settings.',
+    { preferSameOriginInPreview: true }
+  );
+  return data.settings ? { ...DEFAULT_SETTINGS, ...data.settings } : { ...DEFAULT_SETTINGS };
 }
 
 export async function updateSystemSettings(settings: Partial<SystemSetting>): Promise<void> {
@@ -161,33 +192,21 @@ export async function updateSystemSettings(settings: Partial<SystemSetting>): Pr
   );
 }
 
-// Master Getters & Mutators (authenticated server APIs)
+// Master Getters & Mutators (authenticated server APIs — propagate real errors cleanly)
 export async function getFloors(): Promise<Floor[]> {
-  try {
-    const headers = await getAuthHeaders();
-    const data = await apiFetchJson<{ success: boolean; floors?: Floor[] }>(
-      '/api/masters/floors',
-      { method: 'GET', headers },
-      'Failed to load production lines.',
-      { preferSameOriginInPreview: true }
-    );
-    const list = Array.isArray(data.floors) ? data.floors : [];
-    return list.length > 0 ? list.sort((a, b) => (a.order || 0) - (b.order || 0)) : DEFAULT_FLOORS;
-  } catch (error) {
-    console.error('Error loading floors:', error);
-    return DEFAULT_FLOORS;
-  }
+  const headers = await getAuthHeaders();
+  const data = await apiFetchJson<{ success: boolean; floors?: Floor[] }>(
+    '/api/masters/floors',
+    { method: 'GET', headers },
+    'Failed to load production lines.',
+    { preferSameOriginInPreview: true }
+  );
+  const list = Array.isArray(data.floors) ? data.floors : [];
+  return list.sort((a, b) => (a.order || 0) - (b.order || 0));
 }
 
 export async function saveFloor(floor: Floor): Promise<void> {
   const cleanName = normalizeWhitespaceAndUnicode(floor.name);
-  const existing = await getFloors();
-  const duplicate = findCaseInsensitiveMasterDuplicate(cleanName, floor.id, existing);
-  if (duplicate) {
-    throw new Error(
-      `A Production Line named "${duplicate.name}" already exists. Case-variant duplicates are not allowed.`
-    );
-  }
   const normalizedFloor: Floor = { ...floor, name: cleanName };
   const headers = await getAuthHeaders();
   await apiFetchJson<{ success: boolean }>(
@@ -203,31 +222,18 @@ export async function saveFloor(floor: Floor): Promise<void> {
 }
 
 export async function getSections(): Promise<Section[]> {
-  try {
-    const headers = await getAuthHeaders();
-    const data = await apiFetchJson<{ success: boolean; sections?: Section[] }>(
-      '/api/masters/sections',
-      { method: 'GET', headers },
-      'Failed to load sections.',
-      { preferSameOriginInPreview: true }
-    );
-    const list = Array.isArray(data.sections) ? data.sections : [];
-    return list.length > 0 ? list : DEFAULT_SECTIONS;
-  } catch (error) {
-    console.error('Error loading sections:', error);
-    return DEFAULT_SECTIONS;
-  }
+  const headers = await getAuthHeaders();
+  const data = await apiFetchJson<{ success: boolean; sections?: Section[] }>(
+    '/api/masters/sections',
+    { method: 'GET', headers },
+    'Failed to load sections.',
+    { preferSameOriginInPreview: true }
+  );
+  return Array.isArray(data.sections) ? data.sections : [];
 }
 
 export async function saveSection(section: Section): Promise<void> {
   const cleanName = normalizeWhitespaceAndUnicode(section.name);
-  const existing = await getSections();
-  const duplicate = findCaseInsensitiveMasterDuplicate(cleanName, section.id, existing);
-  if (duplicate) {
-    throw new Error(
-      `A Section named "${duplicate.name}" already exists. Case-variant duplicates are not allowed.`
-    );
-  }
   const normalizedSection: Section = { ...section, name: cleanName };
   const headers = await getAuthHeaders();
   await apiFetchJson<{ success: boolean }>(
@@ -243,31 +249,18 @@ export async function saveSection(section: Section): Promise<void> {
 }
 
 export async function getDepartments(): Promise<Department[]> {
-  try {
-    const headers = await getAuthHeaders();
-    const data = await apiFetchJson<{ success: boolean; departments?: Department[] }>(
-      '/api/masters/departments',
-      { method: 'GET', headers },
-      'Failed to load departments.',
-      { preferSameOriginInPreview: true }
-    );
-    const list = Array.isArray(data.departments) ? data.departments : [];
-    return list.length > 0 ? list : DEFAULT_DEPARTMENTS;
-  } catch (error) {
-    console.error('Error loading departments:', error);
-    return DEFAULT_DEPARTMENTS;
-  }
+  const headers = await getAuthHeaders();
+  const data = await apiFetchJson<{ success: boolean; departments?: Department[] }>(
+    '/api/masters/departments',
+    { method: 'GET', headers },
+    'Failed to load departments.',
+    { preferSameOriginInPreview: true }
+  );
+  return Array.isArray(data.departments) ? data.departments : [];
 }
 
 export async function saveDepartment(dept: Department): Promise<void> {
   const cleanName = normalizeWhitespaceAndUnicode(dept.name);
-  const existing = await getDepartments();
-  const duplicate = findCaseInsensitiveMasterDuplicate(cleanName, dept.id, existing);
-  if (duplicate) {
-    throw new Error(
-      `A Department named "${duplicate.name}" already exists. Case-variant duplicates are not allowed.`
-    );
-  }
   const normalizedDept: Department = { ...dept, name: cleanName };
   const headers = await getAuthHeaders();
   await apiFetchJson<{ success: boolean }>(
@@ -283,20 +276,14 @@ export async function saveDepartment(dept: Department): Promise<void> {
 }
 
 export async function getShifts(): Promise<Shift[]> {
-  try {
-    const headers = await getAuthHeaders();
-    const data = await apiFetchJson<{ success: boolean; shifts?: Shift[] }>(
-      '/api/masters/shifts',
-      { method: 'GET', headers },
-      'Failed to load shifts.',
-      { preferSameOriginInPreview: true }
-    );
-    const list = Array.isArray(data.shifts) ? data.shifts : [];
-    return list.length > 0 ? list : DEFAULT_SHIFTS;
-  } catch (error) {
-    console.error('Error loading shifts:', error);
-    return DEFAULT_SHIFTS;
-  }
+  const headers = await getAuthHeaders();
+  const data = await apiFetchJson<{ success: boolean; shifts?: Shift[] }>(
+    '/api/masters/shifts',
+    { method: 'GET', headers },
+    'Failed to load shifts.',
+    { preferSameOriginInPreview: true }
+  );
+  return Array.isArray(data.shifts) ? data.shifts : [];
 }
 
 export async function saveShift(shift: Shift): Promise<void> {
@@ -370,7 +357,8 @@ export async function loadAuthenticIndustrialManpower(): Promise<{ count: number
         rows,
       }),
     },
-    'Failed to load industrial manpower records.'
+    'Failed to load industrial manpower records.',
+    { preferSameOriginInPreview: true }
   );
 
   return { count: Number(data.savedCount || 0) };
@@ -396,7 +384,8 @@ export async function clearAllAttendanceRecords(
         reason: 'Super Admin requested controlled reset to fresh attendance state',
       }),
     },
-    'Failed to clear attendance records.'
+    'Failed to clear attendance records.',
+    { preferSameOriginInPreview: true }
   );
   return {
     deletedAttendance: Number(data.deletedAttendance || 0),

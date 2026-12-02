@@ -250,15 +250,17 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
   };
 
   useEffect(() => {
-    loadOverview(false);
+    loadOverview(refreshSignal > 0);
   }, [selectedDate, refreshSignal]);
 
   useEffect(() => {
+    if (activeTab !== 'daily') return;
     const timer = window.setTimeout(() => {
-      loadDailyLedger(false);
+      loadDailyLedger(refreshSignal > 0);
     }, 120);
     return () => window.clearTimeout(timer);
   }, [
+    activeTab,
     startDate,
     endDate,
     searchEmp,
@@ -273,15 +275,13 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
     refreshSignal,
   ]);
 
-  // Live refresh when scanner commits a punch
+  // Live refresh when scanner commits a punch (single signal triggers active views without double-fetching)
   useEffect(() => {
     let refreshTimer: number | null = null;
     const unsub = subscribeAttendanceCommitted(() => {
       if (refreshTimer !== null) window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => {
         refreshTimer = null;
-        loadOverview(true);
-        loadDailyLedger(true);
         setRefreshSignal((s) => s + 1);
       }, 350);
     });
@@ -289,7 +289,7 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
       unsub();
       if (refreshTimer !== null) window.clearTimeout(refreshTimer);
     };
-  }, [selectedDate, startDate, endDate]);
+  }, []);
 
   // Global quick employee search debounce
   useEffect(() => {
@@ -317,8 +317,6 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
   }, [globalEmpSearch, globalEmpOpen]);
 
   const handleGlobalRefresh = () => {
-    loadOverview(true);
-    loadDailyLedger(true);
     setRefreshSignal((s) => s + 1);
   };
 

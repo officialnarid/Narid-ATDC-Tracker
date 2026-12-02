@@ -161,9 +161,12 @@ async function loadWifiSettings(
   opts?: { forceFresh?: boolean; nowMs?: number }
 ): Promise<CompanyWifiSettings> {
   const nowMs = opts?.nowMs ?? Date.now();
-  const cache = getWifiCache(db);
+  const cache = getWifiCache(db) as ReturnType<typeof getWifiCache> & {
+    settingsInFlight?: Promise<CompanyWifiSettings>;
+    bundleInFlight?: Promise<CachedWifiBundle>;
+  };
   // Short 3s cache when OFF (and always invalidated immediately on any mutation);
-  // when enforcement is ON, always read the lightweight 1-doc settings to catch cross-instance updates immediately.
+  // when enforcement is ON, always read the lightweight 1-doc settings (coalesced in-flight across concurrent requests).
   if (
     !opts?.forceFresh &&
     cache.settings &&
@@ -173,11 +176,30 @@ async function loadWifiSettings(
     return cache.settings;
   }
 
-  const snap = await db.collection(COL_WIFI_SETTINGS).doc(SETTINGS_DOC_ID).get();
-  const settings = snap.exists ? normalizeSettingsDoc(snap.data()) : { ...DEFAULT_WIFI_SETTINGS };
-  cache.settings = settings;
-  cache.settingsLoadedAtMs = nowMs;
-  return settings;
+  if (!opts?.forceFresh && cache.settingsInFlight) {
+    return cache.settingsInFlight;
+  }
+
+  const pending = db
+    .collection(COL_WIFI_SETTINGS)
+    .doc(SETTINGS_DOC_ID)
+    .get()
+    .then((snap) => {
+      const settings = snap.exists ? normalizeSettingsDoc(snap.data()) : { ...DEFAULT_WIFI_SETTINGS };
+      cache.settings = settings;
+      cache.settingsLoadedAtMs = nowMs;
+      return settings;
+    })
+    .finally(() => {
+      if (cache.settingsInFlight === pending) {
+        cache.settingsInFlight = undefined;
+      }
+    });
+
+  if (!opts?.forceFresh) {
+    cache.settingsInFlight = pending;
+  }
+  return pending;
 }
 
 async function loadWifiBundle(
@@ -186,7 +208,10 @@ async function loadWifiBundle(
   opts?: { forceFresh?: boolean; nowMs?: number }
 ): Promise<CachedWifiBundle> {
   const nowMs = opts?.nowMs ?? Date.now();
-  const cache = getWifiCache(db);
+  const cache = getWifiCache(db) as ReturnType<typeof getWifiCache> & {
+    settingsInFlight?: Promise<CompanyWifiSettings>;
+    bundleInFlight?: Promise<CachedWifiBundle>;
+  };
   if (
     !opts?.forceFresh &&
     cache.bundle &&
@@ -196,33 +221,48 @@ async function loadWifiBundle(
     return cache.bundle;
   }
 
-  const [netsSnap, adminPolicySnap, userPolicySnap] = await Promise.all([
+  if (!opts?.forceFresh && cache.bundleInFlight) {
+    return cache.bundleInFlight;
+  }
+
+  const pending = Promise.all([
     db.collection(COL_WIFI_NETWORKS).get(),
     db.collection(COL_WIFI_POLICIES).doc('admin').get(),
     db.collection(COL_WIFI_POLICIES).doc('user').get(),
-  ]);
+  ])
+    .then(([netsSnap, adminPolicySnap, userPolicySnap]) => {
+      const networks = netsSnap.docs
+        .map((doc) => normalizeNetworkDoc(doc.id, doc.data()))
+        .sort((a, b) => a.networkName.localeCompare(b.networkName));
 
-  const networks = netsSnap.docs
-    .map((doc) => normalizeNetworkDoc(doc.id, doc.data()))
-    .sort((a, b) => a.networkName.localeCompare(b.networkName));
+      const policies: Record<string, CompanyWifiRolePolicy> = {
+        admin: adminPolicySnap.exists
+          ? normalizePolicyDoc('admin', adminPolicySnap.data())
+          : defaultRolePolicy('admin'),
+        user: userPolicySnap.exists
+          ? normalizePolicyDoc('user', userPolicySnap.data())
+          : defaultRolePolicy('user'),
+      };
 
-  const policies: Record<string, CompanyWifiRolePolicy> = {
-    admin: adminPolicySnap.exists
-      ? normalizePolicyDoc('admin', adminPolicySnap.data())
-      : defaultRolePolicy('admin'),
-    user: userPolicySnap.exists
-      ? normalizePolicyDoc('user', userPolicySnap.data())
-      : defaultRolePolicy('user'),
-  };
+      const bundle: CachedWifiBundle = {
+        policyVersion: settings.policyVersion,
+        networks,
+        policies,
+        loadedAtMs: nowMs,
+      };
+      cache.bundle = bundle;
+      return bundle;
+    })
+    .finally(() => {
+      if (cache.bundleInFlight === pending) {
+        cache.bundleInFlight = undefined;
+      }
+    });
 
-  const bundle: CachedWifiBundle = {
-    policyVersion: settings.policyVersion,
-    networks,
-    policies,
-    loadedAtMs: nowMs,
-  };
-  cache.bundle = bundle;
-  return bundle;
+  if (!opts?.forceFresh) {
+    cache.bundleInFlight = pending;
+  }
+  return pending;
 }
 
 async function bumpPolicyVersion(

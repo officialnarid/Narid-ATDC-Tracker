@@ -74,7 +74,8 @@ export async function checkMyCompanyWifiAccess(options?: {
     return await apiFetchJson<CompanyWifiCheckResponse>(
       `/api/company-wifi/check${query}`,
       { headers },
-      'Failed to verify Company Wi-Fi access.'
+      'Failed to verify Company Wi-Fi access.',
+      { preferSameOriginInPreview: true }
     );
   } catch (err: any) {
     if (err?.status === 403 && err?.code === COMPANY_WIFI_DENIED_CODE) {
@@ -96,7 +97,8 @@ export async function fetchCompanyWifiDashboard(): Promise<CompanyWifiDashboardR
   return apiFetchJson<CompanyWifiDashboardResponse>(
     '/api/company-wifi/dashboard',
     { headers },
-    'Failed to load Company Wi-Fi Access Control dashboard.'
+    'Failed to load Company Wi-Fi Access Control dashboard.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -113,7 +115,8 @@ export async function createCompanyWifiNetwork(payload: {
       headers,
       body: JSON.stringify(payload),
     },
-    'Failed to add Company Wi-Fi network.'
+    'Failed to add Company Wi-Fi network.',
+    { preferSameOriginInPreview: true }
   );
   return res.network;
 }
@@ -134,7 +137,8 @@ export async function updateCompanyWifiNetwork(
       headers,
       body: JSON.stringify(payload),
     },
-    'Failed to update Company Wi-Fi network.'
+    'Failed to update Company Wi-Fi network.',
+    { preferSameOriginInPreview: true }
   );
   return res.network;
 }
@@ -151,7 +155,8 @@ export async function toggleCompanyWifiNetworkStatus(
       headers,
       body: JSON.stringify({ status }),
     },
-    'Failed to update network status.'
+    'Failed to update network status.',
+    { preferSameOriginInPreview: true }
   );
   return res.network;
 }
@@ -164,7 +169,8 @@ export async function deleteCompanyWifiNetwork(networkId: string): Promise<void>
       method: 'DELETE',
       headers,
     },
-    'Failed to delete Company Wi-Fi network.'
+    'Failed to delete Company Wi-Fi network.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -183,7 +189,8 @@ export async function saveRoleCompanyWifiPolicy(
       headers,
       body: JSON.stringify(payload),
     },
-    `Failed to save ${roleId.toUpperCase()} Wi-Fi access policy.`
+    `Failed to save ${roleId.toUpperCase()} Wi-Fi access policy.`,
+    { preferSameOriginInPreview: true }
   );
   return res.policy;
 }
@@ -201,7 +208,8 @@ export async function updateCompanyWifiSettings(payload: {
       headers,
       body: JSON.stringify(payload),
     },
-    'Failed to update enforcement settings.'
+    'Failed to update enforcement settings.',
+    { preferSameOriginInPreview: true }
   );
   return res.settings;
 }
@@ -215,7 +223,8 @@ export async function emergencyDisableCompanyWifi(): Promise<CompanyWifiSettings
       headers,
       body: JSON.stringify({}),
     },
-    'Failed to disable Company Wi-Fi enforcement.'
+    'Failed to disable Company Wi-Fi enforcement.',
+    { preferSameOriginInPreview: true }
   );
   return res.settings;
 }
@@ -240,7 +249,8 @@ export async function fetchCompanyWifiLogs(filters?: {
   }>(
     `/api/company-wifi/logs${params.toString() ? `?${params.toString()}` : ''}`,
     { headers },
-    'Failed to load Company Wi-Fi access history.'
+    'Failed to load Company Wi-Fi access history.',
+    { preferSameOriginInPreview: true }
   );
   return { total: res.total || 0, logs: res.logs || [] };
 }

@@ -39,7 +39,8 @@ export async function fetchLoginAttempts(
   const data = await apiFetchJson<{ success: boolean; attempts?: LoginAttemptRecord[] }>(
     `/api/security/attempts?${params.toString()}`,
     { headers },
-    'Failed to load login attempts.'
+    'Failed to load login attempts.',
+    { preferSameOriginInPreview: true }
   );
   return data.attempts || [];
 }
@@ -62,7 +63,8 @@ export async function fetchSecurityAuditLogs(
   const data = await apiFetchJson<{ success: boolean; logs?: SecurityAuditLogRecord[] }>(
     `/api/security/audit-logs?${params.toString()}`,
     { headers },
-    'Failed to load security audit logs.'
+    'Failed to load security audit logs.',
+    { preferSameOriginInPreview: true }
   );
   return data.logs || [];
 }
@@ -87,7 +89,8 @@ export async function unblockLockedAccount(payload: {
       headers,
       body: JSON.stringify(payload),
     },
-    'Failed to unblock account.'
+    'Failed to unblock account.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -114,7 +117,8 @@ export async function generateTemporaryPasswordForAccount(payload: {
       headers,
       body: JSON.stringify(payload),
     },
-    'Failed to generate temporary password.'
+    'Failed to generate temporary password.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -156,7 +160,8 @@ export async function reportFirebaseThrottleSignal(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ loginId, throttleSignalToken }),
       },
-      'POST /api/auth/firebase-throttle-signal'
+      'POST /api/auth/firebase-throttle-signal',
+      { preferSameOriginInPreview: true }
     );
   } catch {
     // non-blocking telemetry
@@ -196,7 +201,8 @@ export async function fetchFirebaseAdminStatus(): Promise<FirebaseAdminStatusRes
   return apiFetchJson<FirebaseAdminStatusResponse>(
     '/api/security/firebase-admin-status',
     { headers },
-    'Failed to inspect Firebase Admin SDK status.'
+    'Failed to inspect Firebase Admin SDK status.',
+    { preferSameOriginInPreview: true }
   );
 }
 

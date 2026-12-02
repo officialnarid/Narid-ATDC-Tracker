@@ -155,6 +155,25 @@ export function apiUrl(path: string): string {
   return resolveApiUrl(path, import.meta.env.VITE_API_BASE_URL, getActiveHostname());
 }
 
+/**
+ * Resolves an API URL that prefers the same-origin local Express server when running
+ * inside hosted Google AI Studio Preview, avoiding cross-region hops to Vercel iad1.
+ */
+export function apiUrlForPreviewAwareFetch(
+  path: string,
+  baseUrl: string | null | undefined = import.meta.env.VITE_API_BASE_URL,
+  hostname: string | undefined = getActiveHostname()
+): string {
+  const resolved = resolveApiUrl(path, baseUrl, hostname);
+  if (
+    isAiStudioPreviewHostname(hostname) &&
+    resolved.startsWith(SHARED_VERCEL_BACKEND_URL)
+  ) {
+    return resolved.slice(SHARED_VERCEL_BACKEND_URL.length) || '/api/health';
+  }
+  return resolved;
+}
+
 import {
   type StandardErrorCode,
   containsRawTechnicalLeak,

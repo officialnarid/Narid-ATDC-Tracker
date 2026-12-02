@@ -474,7 +474,8 @@ export async function fetchMonitoringOverview(params: {
   return apiFetchJson<MonitoringOverviewResponse>(
     `/api/monitoring/overview?${qs.toString()}`,
     { method: 'GET', headers },
-    'Failed to load system monitoring telemetry.'
+    'Failed to load system monitoring telemetry.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -488,7 +489,8 @@ export async function runMonitoringHealthProbe(): Promise<{
   return apiFetchJson(
     '/api/monitoring/health-probe',
     { method: 'POST', headers },
-    'Failed to run live health probe.'
+    'Failed to run live health probe.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -504,7 +506,8 @@ export async function performMonitoringAlertAction(
       headers,
       body: JSON.stringify({ groupKey, action }),
     },
-    `Failed to ${action.toLowerCase()} alert.`
+    `Failed to ${action.toLowerCase()} alert.`,
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -519,7 +522,8 @@ export async function updateMonitoringThresholds(
       headers,
       body: JSON.stringify(partial),
     },
-    'Failed to update monitoring thresholds.'
+    'Failed to update monitoring thresholds.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -549,7 +553,8 @@ export async function flushQueuedClientTelemetry(): Promise<number> {
         headers,
         body: JSON.stringify({ events: batch }),
       },
-      'Failed to ingest client telemetry.'
+      'Failed to ingest client telemetry.',
+      { preferSameOriginInPreview: true }
     );
     return batch.length;
   } catch {

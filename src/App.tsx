@@ -3,10 +3,7 @@ import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { auth } from './firebase';
 import { 
   initializeMasterData, 
-  getFloors, 
-  getSections, 
-  getDepartments, 
-  getShifts 
+  getAllMasters,
 } from './services/masterService';
 import { getEmployees } from './services/employeeService';
 import { 
@@ -148,6 +145,10 @@ export default function App() {
   const appBootTimerRef = useRef<(() => number) | null>(startPerfTimer());
   const currentTabRef = useRef<NavItem>(currentTab);
   currentTabRef.current = currentTab;
+  const wifiCheckInFlightRef = useRef<{ uid: string; promise: Promise<boolean> } | null>(null);
+  const lastWifiCheckRef = useRef<{ uid: string; allowed: boolean; atMs: number } | null>(null);
+  const masterLoadInFlightRef = useRef<Promise<void> | null>(null);
+  const lastMasterLoadRef = useRef<{ uid: string; atMs: number } | null>(null);
 
   // Immediate Cross-Request Enforcement Listener:
   // If ANY protected backend API returns HTTP 403 COMPANY_WIFI_ACCESS_DENIED, immediately clear protected
@@ -172,27 +173,48 @@ export default function App() {
       setWifiBlockedState(null);
       return true;
     }
-    setIsCheckingWifiAccess(true);
-    try {
-      const result = await checkMyCompanyWifiAccess();
-      if (result.allowed) {
-        clearCompanyWifiBlocked();
-        setWifiBlockedState(null);
-        return true;
-      }
-      setEmployees([]);
-      setWifiBlockedState({
-        code: result.code || COMPANY_WIFI_DENIED_CODE,
-        message: result.error || COMPANY_WIFI_DENIED_MESSAGE,
-        receivedAtMs: Date.now(),
-      });
-      return false;
-    } catch {
-      // Fail-safe: protected APIs still enforce authoritatively on every call
-      return true;
-    } finally {
-      setIsCheckingWifiAccess(false);
+
+    const uid = auth.currentUser?.uid || profile.id || profile.loginId || 'anon';
+    const inFlight = wifiCheckInFlightRef.current;
+    if (inFlight && inFlight.uid === uid) {
+      return inFlight.promise;
     }
+    const recent = lastWifiCheckRef.current;
+    if (recent && recent.uid === uid && Date.now() - recent.atMs < 2000) {
+      return recent.allowed;
+    }
+
+    const runCheck = (async (): Promise<boolean> => {
+      setIsCheckingWifiAccess(true);
+      try {
+        const result = await checkMyCompanyWifiAccess();
+        if (result.allowed) {
+          clearCompanyWifiBlocked();
+          setWifiBlockedState(null);
+          lastWifiCheckRef.current = { uid, allowed: true, atMs: Date.now() };
+          return true;
+        }
+        setEmployees([]);
+        setWifiBlockedState({
+          code: result.code || COMPANY_WIFI_DENIED_CODE,
+          message: result.error || COMPANY_WIFI_DENIED_MESSAGE,
+          receivedAtMs: Date.now(),
+        });
+        lastWifiCheckRef.current = { uid, allowed: false, atMs: Date.now() };
+        return false;
+      } catch {
+        // Fail-safe: protected APIs still enforce authoritatively on every call
+        return true;
+      } finally {
+        setIsCheckingWifiAccess(false);
+        if (wifiCheckInFlightRef.current?.uid === uid) {
+          wifiCheckInFlightRef.current = null;
+        }
+      }
+    })();
+
+    wifiCheckInFlightRef.current = { uid, promise: runCheck };
+    return runCheck;
   }, []);
 
   // Real-time synchronization of Role Permissions matrix (only when authenticated)
@@ -231,42 +253,64 @@ export default function App() {
   }, []);
 
   // Load all master collections (only when authenticated in Firebase Auth)
-  const loadAllMasterData = useCallback(async (allowSeed: boolean = false) => {
-    if (!auth.currentUser) return;
-    const stopTimer = startPerfTimer();
-    setIsLoadingMasterData(true);
-    setMasterDataError(null);
-    try {
-      if (allowSeed) {
-        await initializeMasterData();
+  // Uses combined /api/masters/all + /api/employees (2 requests instead of 5) and deduplicates
+  // overlapping boot calls fired by onAuthStateChanged + handleLoginSuccess.
+  const loadAllMasterData = useCallback(
+    async (allowSeed: boolean = false, options?: { force?: boolean }) => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) return;
+      const force = Boolean(options?.force);
+
+      if (!force) {
+        if (masterLoadInFlightRef.current) {
+          return masterLoadInFlightRef.current;
+        }
+        const recent = lastMasterLoadRef.current;
+        if (recent && recent.uid === uid && Date.now() - recent.atMs < 2000) {
+          return;
+        }
       }
 
-      const [empsData, flsData, secsData, deptsData, sftsData] = await Promise.all([
-        getEmployees(),
-        getFloors(),
-        getSections(),
-        getDepartments(),
-        getShifts(),
-      ]);
+      const runLoad = (async () => {
+        const stopTimer = startPerfTimer();
+        setIsLoadingMasterData(true);
+        setMasterDataError(null);
+        try {
+          if (allowSeed) {
+            await initializeMasterData();
+          }
 
-      setEmployees(empsData);
-      setFloors(flsData);
-      setSections(secsData);
-      setDepartments(deptsData);
-      setShifts(sftsData);
-      recordPerfMetric('background_refresh_ms', stopTimer());
-    } catch (err: any) {
-      console.error('Failed to load initial data:', err);
-      setMasterDataError(
-        getSafeErrorText(err, {
-          moduleName: 'Master Data',
-          endpoint: '/api/masters',
-        })
-      );
-    } finally {
-      setIsLoadingMasterData(false);
-    }
-  }, []);
+          const [empsData, masters] = await Promise.all([
+            getEmployees(),
+            getAllMasters(),
+          ]);
+
+          setEmployees(empsData);
+          setFloors(masters.floors);
+          setSections(masters.sections);
+          setDepartments(masters.departments);
+          setShifts(masters.shifts);
+          lastMasterLoadRef.current = { uid, atMs: Date.now() };
+          recordPerfMetric('background_refresh_ms', stopTimer());
+        } catch (err: any) {
+          console.error('Failed to load initial data:', err);
+          setMasterDataError(
+            getSafeErrorText(err, {
+              moduleName: 'Master Data',
+              endpoint: '/api/masters/all',
+            })
+          );
+        } finally {
+          setIsLoadingMasterData(false);
+          masterLoadInFlightRef.current = null;
+        }
+      })();
+
+      masterLoadInFlightRef.current = runLoad;
+      return runLoad;
+    },
+    []
+  );
 
   // Idle module prefetching for high-frequency routes after authentication
   useEffect(() => {
@@ -484,6 +528,10 @@ export default function App() {
     } catch (err) {
       console.error('Logout error:', err);
     } finally {
+      wifiCheckInFlightRef.current = null;
+      lastWifiCheckRef.current = null;
+      masterLoadInFlightRef.current = null;
+      lastMasterLoadRef.current = null;
       clearCompanyWifiBlocked();
       setWifiBlockedState(null);
       setCurrentUser(null);
@@ -570,7 +618,8 @@ export default function App() {
             headers,
             body: JSON.stringify({ loginId: currentUserRole.loginId, userId: currentUserRole.id }),
           },
-          'POST /api/auth/verify-session'
+          'POST /api/auth/verify-session',
+          { preferSameOriginInPreview: true }
         );
         if (res.status === 401) {
           console.warn('[Session Guard] Token rejected or revoked.');
@@ -638,7 +687,7 @@ export default function App() {
           try {
             window.history.replaceState(null, '', `/${nextTab}`);
           } catch {}
-          loadAllMasterData(cleanProfile.role === 'super_admin' || cleanProfile.role === 'admin');
+          loadAllMasterData(cleanProfile.role === 'super_admin' || cleanProfile.role === 'admin', { force: true });
         }}
         onCancelLogout={handleLogout}
       />
@@ -667,7 +716,7 @@ export default function App() {
             clearCompanyWifiBlocked();
             setWifiBlockedState(null);
             const isPrivileged = currentUserRole.role === 'super_admin' || currentUserRole.role === 'admin';
-            loadAllMasterData(isPrivileged);
+            loadAllMasterData(isPrivileged, { force: true });
           }}
           onLogout={() => handleLogout('logout')}
         />
@@ -709,7 +758,7 @@ export default function App() {
           <Header 
             shifts={shifts}
             onOpenScanner={() => handleSelectTab('scanner')}
-            onRefreshData={() => loadAllMasterData(false)}
+            onRefreshData={() => loadAllMasterData(false, { force: true })}
             currentUserRole={currentUserRole}
             onLogout={() => handleLogout('logout')}
             onToggleMobileNav={() => setIsMobileNavOpen(prev => !prev)}
@@ -738,7 +787,7 @@ export default function App() {
                   masterDataError={masterDataError}
                   onNavigateToScanner={() => handleSelectTab('scanner')}
                   onNavigateToReports={() => handleSelectTab('reports')}
-                  onRefreshData={() => loadAllMasterData(false)}
+                  onRefreshData={() => loadAllMasterData(false, { force: true })}
                   currentUserRole={currentUserRole}
                   rolePermissions={rolePermissions}
                   userPermissionOverride={currentUserPermOverride}
@@ -767,7 +816,7 @@ export default function App() {
                   departments={departments}
                   isLoading={isLoadingMasterData}
                   loadError={masterDataError}
-                  onRefresh={() => loadAllMasterData(false)}
+                  onRefresh={() => loadAllMasterData(false, { force: true })}
                   currentUserRole={currentUserRole}
                   rolePermissions={rolePermissions}
                 />
@@ -778,7 +827,7 @@ export default function App() {
                   floors={floors}
                   sections={sections}
                   departments={departments}
-                  onImportComplete={() => loadAllMasterData(false)}
+                  onImportComplete={() => loadAllMasterData(false, { force: true })}
                 />
               )}
 
@@ -789,7 +838,7 @@ export default function App() {
                   departments={departments}
                   isLoading={isLoadingMasterData}
                   loadError={masterDataError}
-                  onRefresh={() => loadAllMasterData(false)}
+                  onRefresh={() => loadAllMasterData(false, { force: true })}
                   currentUserRole={currentUserRole}
                   rolePermissions={rolePermissions}
                 />
@@ -798,7 +847,7 @@ export default function App() {
               {currentTab === 'floors' && isModuleAllowedForUser(currentUserRole, 'floors') && (
                 <FloorManagement
                   floors={floors}
-                  onRefresh={() => loadAllMasterData(false)}
+                  onRefresh={() => loadAllMasterData(false, { force: true })}
                   currentUserRole={currentUserRole}
                   rolePermissions={rolePermissions}
                 />
@@ -808,7 +857,7 @@ export default function App() {
                 <SectionManagement
                   sections={sections}
                   floors={floors}
-                  onRefresh={() => loadAllMasterData(false)}
+                  onRefresh={() => loadAllMasterData(false, { force: true })}
                   currentUserRole={currentUserRole}
                   rolePermissions={rolePermissions}
                 />
@@ -817,7 +866,7 @@ export default function App() {
               {currentTab === 'departments' && isModuleAllowedForUser(currentUserRole, 'departments') && (
                 <DepartmentManagement
                   departments={departments}
-                  onRefresh={() => loadAllMasterData(false)}
+                  onRefresh={() => loadAllMasterData(false, { force: true })}
                   currentUserRole={currentUserRole}
                   rolePermissions={rolePermissions}
                 />
@@ -828,7 +877,7 @@ export default function App() {
                   shifts={shifts}
                   isLoading={isLoadingMasterData}
                   loadError={masterDataError}
-                  onRefresh={() => loadAllMasterData(false)}
+                  onRefresh={() => loadAllMasterData(false, { force: true })}
                   currentUserRole={currentUserRole}
                   rolePermissions={rolePermissions}
                   onOpenAuditConsole={() => handleSelectTab('audit_logs')}

@@ -500,7 +500,8 @@ export async function changeInitialPassword(newPassword: string, currentPassword
         newPassword,
       }),
     },
-    'Failed to update password.'
+    'Failed to update password.',
+    { preferSameOriginInPreview: true }
   );
 
   const canonicalEmail = `${String(loginId).trim().toLowerCase()}@narid.com`;
@@ -707,7 +708,8 @@ export async function createUserAccount(data: {
         mustChangePassword: data.mustChangePassword,
       }),
     },
-    'Failed to create user account.'
+    'Failed to create user account.',
+    { preferSameOriginInPreview: true }
   );
 
   return resData.profile;
@@ -753,7 +755,8 @@ export async function adminSetUserPassword(
         ...(currentTargetPassword ? { currentTargetPassword } : {}),
       }),
     },
-    'POST /api/admin/set-user-password'
+    'POST /api/admin/set-user-password',
+    { preferSameOriginInPreview: true }
   );
 
   const parsed = await safeParseJsonResponse<any>(res, 'POST /api/admin/set-user-password');
@@ -777,7 +780,8 @@ export async function fetchPasswordResetHistory(): Promise<any[]> {
   const data = await apiFetchJson<{ success: boolean; history?: any[] }>(
     `/api/admin/password-reset-history?callerLoginId=${encodeURIComponent(callerLoginId)}`,
     { headers },
-    'Failed to fetch password reset history.'
+    'Failed to fetch password reset history.',
+    { preferSameOriginInPreview: true }
   );
   return data.history || [];
 }
@@ -804,7 +808,8 @@ export async function updateUserRolePermissions(
         ...(status ? { status } : {}),
       }),
     },
-    'Failed to update user access permissions.'
+    'Failed to update user access permissions.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -829,7 +834,8 @@ export async function deleteUserRole(userId: string, targetLoginId?: string): Pr
         targetLoginId: targetLoginId || userId.replace(/^role_/, ''),
       }),
     },
-    'Failed to delete user account.'
+    'Failed to delete user account.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -875,7 +881,8 @@ export async function fetchDuplicateAccountsReport(): Promise<DuplicateReportRes
   return apiFetchJson<DuplicateReportResponse>(
     `/api/admin/duplicate-accounts-report?callerLoginId=${encodeURIComponent(callerLoginId)}`,
     { headers },
-    'Failed to fetch duplicate accounts report.'
+    'Failed to fetch duplicate accounts report.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -896,7 +903,8 @@ export async function consolidateDuplicateAccounts(): Promise<{
       headers,
       body: JSON.stringify({ callerLoginId }),
     },
-    'Failed to consolidate duplicate accounts.'
+    'Failed to consolidate duplicate accounts.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -935,6 +943,7 @@ export async function fetchFullAuthAudit(): Promise<FullAuthAuditResponse> {
   return apiFetchJson<FullAuthAuditResponse>(
     `/api/admin/full-auth-audit?callerLoginId=${encodeURIComponent(callerLoginId)}`,
     { headers },
-    'Failed to fetch full authentication audit.'
+    'Failed to fetch full authentication audit.',
+    { preferSameOriginInPreview: true }
   );
 }

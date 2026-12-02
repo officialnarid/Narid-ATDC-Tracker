@@ -888,13 +888,17 @@ describe('Server-Side Attendance Engine, Concurrent 3-Strike Lockout & Persisten
         history: { view: true, add: false, edit: true, delete: false },
       });
 
+      // Deterministic isolated fixture date guaranteed not to collide with Case 1's current-date punch on EMP001
+      const currentIstDate = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const isolatedCase3Date = currentIstDate === '2025-06-15' ? '2025-06-16' : '2025-06-15';
+
       const bothQrIn = await request(app)
         .post('/api/attendance/scan')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
           rawPayload: JSON.stringify({ employeeId: 'EMP001', token: 'QR_EMP001_VALID' }),
           scannerType: 'IN',
-          customScanTime: '2026-12-01T09:00:00+05:30',
+          customScanTime: `${isolatedCase3Date}T09:00:00+05:30`,
         });
       expect(bothQrIn.status).toBe(200);
 
@@ -904,7 +908,7 @@ describe('Server-Side Attendance Engine, Concurrent 3-Strike Lockout & Persisten
         .send({
           employeeId: 'EMP001',
           scannerType: 'OUT',
-          customScanTime: '2026-12-01T17:30:00+05:30',
+          customScanTime: `${isolatedCase3Date}T17:30:00+05:30`,
         });
       expect(bothManualOut.status).toBe(200);
 
@@ -915,7 +919,7 @@ describe('Server-Side Attendance Engine, Concurrent 3-Strike Lockout & Persisten
         .send({
           rawPayload: 'EMP_LEGACY_NP',
           scannerType: 'IN',
-          customScanTime: '2026-12-01T09:00:00+05:30',
+          customScanTime: `${isolatedCase3Date}T09:00:00+05:30`,
         });
       expect(legacyQrRes.status).toBe(200);
       expect(legacyQrRes.body.attendance.qrVerificationMode).toBe('UNTOKENIZED_EMPLOYEE');

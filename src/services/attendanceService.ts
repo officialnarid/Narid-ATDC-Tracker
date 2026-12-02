@@ -304,24 +304,19 @@ export async function getPunchEvents(options?: {
   employeeId?: string;
   limitCount?: number;
 }): Promise<PunchEvent[]> {
-  try {
-    const headers = await getAuthHeaders();
-    const params = new URLSearchParams();
-    if (options?.shiftDate) params.set('shiftDate', options.shiftDate);
-    if (options?.employeeId) params.set('employeeId', options.employeeId);
-    if (options?.limitCount) params.set('limit', String(options.limitCount));
-    const qs = params.toString();
-    const data = await apiFetchJson<{ success: boolean; events?: PunchEvent[] }>(
-      `/api/attendance/punch-events${qs ? `?${qs}` : ''}`,
-      { method: 'GET', headers },
-      'Failed to load punch events.',
-      { preferSameOriginInPreview: true }
-    );
-    return Array.isArray(data.events) ? data.events : [];
-  } catch (err) {
-    console.error('Error fetching punch events:', err);
-    return [];
-  }
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams();
+  if (options?.shiftDate) params.set('shiftDate', options.shiftDate);
+  if (options?.employeeId) params.set('employeeId', options.employeeId);
+  if (options?.limitCount) params.set('limit', String(options.limitCount));
+  const qs = params.toString();
+  const data = await apiFetchJson<{ success: boolean; events?: PunchEvent[] }>(
+    `/api/attendance/punch-events${qs ? `?${qs}` : ''}`,
+    { method: 'GET', headers },
+    'Failed to load punch events.',
+    { preferSameOriginInPreview: true }
+  );
+  return Array.isArray(data.events) ? data.events : [];
 }
 
 export interface DualScanParams {
@@ -621,21 +616,16 @@ export async function correctAttendanceRecord(
 
 // Daily Shift Roster Functions (read-only query via authenticated backend API)
 export async function getShiftRoster(shiftDate: string, shiftId?: string): Promise<ShiftRoster[]> {
-  try {
-    const headers = await getAuthHeaders();
-    const params = new URLSearchParams({ shiftDate });
-    if (shiftId && shiftId !== 'ALL') params.set('shiftId', shiftId);
-    const data = await apiFetchJson<{ success: boolean; rosters?: ShiftRoster[] }>(
-      `/api/attendance/rosters?${params.toString()}`,
-      { method: 'GET', headers },
-      'Failed to load shift rosters.',
-      { preferSameOriginInPreview: true }
-    );
-    return Array.isArray(data.rosters) ? data.rosters : [];
-  } catch (error) {
-    console.error('Error fetching shift rosters:', error);
-    return [];
-  }
+  const headers = await getAuthHeaders();
+  const params = new URLSearchParams({ shiftDate });
+  if (shiftId && shiftId !== 'ALL') params.set('shiftId', shiftId);
+  const data = await apiFetchJson<{ success: boolean; rosters?: ShiftRoster[] }>(
+    `/api/attendance/rosters?${params.toString()}`,
+    { method: 'GET', headers },
+    'Failed to load shift rosters.',
+    { preferSameOriginInPreview: true }
+  );
+  return Array.isArray(data.rosters) ? data.rosters : [];
 }
 
 // Generate or update shift roster via authenticated backend API

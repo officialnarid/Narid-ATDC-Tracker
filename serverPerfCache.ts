@@ -34,6 +34,18 @@ interface CachedUidRolePointer {
 interface DbCacheStore {
   shifts?: CachedListEntry<any[]>;
   shiftsInFlight?: Promise<any[]>;
+  rawShifts?: CachedListEntry<any[]>;
+  rawShiftsInFlight?: Promise<any[]>;
+  floors?: CachedListEntry<any[]>;
+  floorsInFlight?: Promise<any[]>;
+  sections?: CachedListEntry<any[]>;
+  sectionsInFlight?: Promise<any[]>;
+  departments?: CachedListEntry<any[]>;
+  departmentsInFlight?: Promise<any[]>;
+  holidays?: CachedListEntry<any[]>;
+  holidaysInFlight?: Promise<any[]>;
+  leaves?: CachedListEntry<any[]>;
+  leavesInFlight?: Promise<any[]>;
   systemSettings?: CachedDocSnapshotLike;
   systemSettingsInFlight?: Promise<Record<string, any>>;
   roleDefs: Map<string, CachedDocSnapshotLike>;
@@ -189,6 +201,160 @@ export async function getCachedSystemSettings(
   };
 }
 
+export async function getCachedFloors(
+  db: AdminFirestoreLike
+): Promise<{ floors: any[]; cacheHit: boolean }> {
+  const store = getStore(db);
+  const now = Date.now();
+  if (store.floors && store.floors.expiresAt > now) {
+    return { floors: store.floors.value, cacheHit: true };
+  }
+  if (!store.floorsInFlight) {
+    store.floorsInFlight = db
+      .collection('floors')
+      .get()
+      .then((snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() || {}) }))
+          .sort((a: any, b: any) => (Number(a.order) || 0) - (Number(b.order) || 0));
+        store.floors = { value: list, expiresAt: Date.now() + CONFIG_TTL_MS };
+        return list;
+      })
+      .finally(() => {
+        store.floorsInFlight = undefined;
+      });
+  }
+  const floors = await store.floorsInFlight;
+  return { floors, cacheHit: false };
+}
+
+export async function getCachedSections(
+  db: AdminFirestoreLike
+): Promise<{ sections: any[]; cacheHit: boolean }> {
+  const store = getStore(db);
+  const now = Date.now();
+  if (store.sections && store.sections.expiresAt > now) {
+    return { sections: store.sections.value, cacheHit: true };
+  }
+  if (!store.sectionsInFlight) {
+    store.sectionsInFlight = db
+      .collection('sections')
+      .get()
+      .then((snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+        store.sections = { value: list, expiresAt: Date.now() + CONFIG_TTL_MS };
+        return list;
+      })
+      .finally(() => {
+        store.sectionsInFlight = undefined;
+      });
+  }
+  const sections = await store.sectionsInFlight;
+  return { sections, cacheHit: false };
+}
+
+export async function getCachedDepartments(
+  db: AdminFirestoreLike
+): Promise<{ departments: any[]; cacheHit: boolean }> {
+  const store = getStore(db);
+  const now = Date.now();
+  if (store.departments && store.departments.expiresAt > now) {
+    return { departments: store.departments.value, cacheHit: true };
+  }
+  if (!store.departmentsInFlight) {
+    store.departmentsInFlight = db
+      .collection('departments')
+      .get()
+      .then((snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+        store.departments = { value: list, expiresAt: Date.now() + CONFIG_TTL_MS };
+        return list;
+      })
+      .finally(() => {
+        store.departmentsInFlight = undefined;
+      });
+  }
+  const departments = await store.departmentsInFlight;
+  return { departments, cacheHit: false };
+}
+
+export async function getCachedRawShifts(
+  db: AdminFirestoreLike
+): Promise<{ shifts: any[]; cacheHit: boolean }> {
+  const store = getStore(db);
+  const now = Date.now();
+  if (store.rawShifts && store.rawShifts.expiresAt > now) {
+    return { shifts: store.rawShifts.value, cacheHit: true };
+  }
+  if (!store.rawShiftsInFlight) {
+    store.rawShiftsInFlight = db
+      .collection('shifts')
+      .get()
+      .then((snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+        store.rawShifts = { value: list, expiresAt: Date.now() + CONFIG_TTL_MS };
+        return list;
+      })
+      .finally(() => {
+        store.rawShiftsInFlight = undefined;
+      });
+  }
+  const shifts = await store.rawShiftsInFlight;
+  return { shifts, cacheHit: false };
+}
+
+export async function getCachedHolidays(
+  db: AdminFirestoreLike
+): Promise<{ holidays: any[]; cacheHit: boolean }> {
+  const store = getStore(db);
+  const now = Date.now();
+  if (store.holidays && store.holidays.expiresAt > now) {
+    return { holidays: store.holidays.value, cacheHit: true };
+  }
+  if (!store.holidaysInFlight) {
+    store.holidaysInFlight = db
+      .collection('holidays')
+      .get()
+      .then((snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+        store.holidays = { value: list, expiresAt: Date.now() + ROLE_TTL_MS };
+        return list;
+      })
+      .catch(() => [])
+      .finally(() => {
+        store.holidaysInFlight = undefined;
+      });
+  }
+  const holidays = await store.holidaysInFlight;
+  return { holidays, cacheHit: false };
+}
+
+export async function getCachedLeaves(
+  db: AdminFirestoreLike
+): Promise<{ leaves: any[]; cacheHit: boolean }> {
+  const store = getStore(db);
+  const now = Date.now();
+  if (store.leaves && store.leaves.expiresAt > now) {
+    return { leaves: store.leaves.value, cacheHit: true };
+  }
+  if (!store.leavesInFlight) {
+    store.leavesInFlight = db
+      .collection('leaves')
+      .get()
+      .then((snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+        store.leaves = { value: list, expiresAt: Date.now() + ROLE_TTL_MS };
+        return list;
+      })
+      .catch(() => [])
+      .finally(() => {
+        store.leavesInFlight = undefined;
+      });
+  }
+  const leaves = await store.leavesInFlight;
+  return { leaves, cacheHit: false };
+}
+
 export async function getCachedRoleDefDoc(
   db: AdminFirestoreLike,
   roleId: string
@@ -283,6 +449,12 @@ export function invalidateRoleCaches(db: AdminFirestoreLike, roleId?: string): v
 export function invalidateConfigCaches(db: AdminFirestoreLike): void {
   const store = getStore(db);
   store.shifts = undefined;
+  store.rawShifts = undefined;
+  store.floors = undefined;
+  store.sections = undefined;
+  store.departments = undefined;
+  store.holidays = undefined;
+  store.leaves = undefined;
   store.systemSettings = undefined;
 }
 

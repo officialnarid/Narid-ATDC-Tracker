@@ -61,7 +61,8 @@ export async function sendServerAuditEvent(payload: ServerAuditEventPayload): Pr
           sessionId: getActiveSessionId(),
         }),
       },
-      'POST /api/audit/event'
+      'POST /api/audit/event',
+      { preferSameOriginInPreview: true }
     );
   } catch {
     // Non-blocking audit dispatch
@@ -125,7 +126,8 @@ export async function fetchAuditLogs(filters: AuditQueryFilters = {}): Promise<A
   return apiFetchJson<AuditLogsResponse>(
     `/api/audit/logs?${params.toString()}`,
     { headers },
-    'Failed to fetch enterprise audit logs.'
+    'Failed to fetch enterprise audit logs.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -145,7 +147,8 @@ export async function fetchLoginHistory(filters: {
   const data = await apiFetchJson<{ success: boolean; entries?: LoginHistoryEntry[] }>(
     `/api/audit/login-history?${params.toString()}`,
     { headers },
-    'Failed to load login history.'
+    'Failed to load login history.',
+    { preferSameOriginInPreview: true }
   );
   return data.entries || [];
 }
@@ -155,7 +158,8 @@ export async function fetchAuditDeletions(): Promise<AuditDeletionRecord[]> {
   const data = await apiFetchJson<{ success: boolean; deletions?: AuditDeletionRecord[] }>(
     '/api/audit/deletions',
     { headers },
-    'Failed to load permanent deletion ledger.'
+    'Failed to load permanent deletion ledger.',
+    { preferSameOriginInPreview: true }
   );
   return data.deletions || [];
 }
@@ -173,7 +177,8 @@ export async function toggleAuditImportant(
       headers,
       body: JSON.stringify({ isImportant, reviewNote }),
     },
-    'Failed to update importance status.'
+    'Failed to update importance status.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -186,7 +191,8 @@ export async function archiveAuditLog(id: string, reviewNote?: string): Promise<
       headers,
       body: JSON.stringify({ reviewNote }),
     },
-    'Failed to archive audit log.'
+    'Failed to archive audit log.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -207,7 +213,8 @@ export async function reviewAuditLogDependencies(id: string): Promise<LogDepende
   return apiFetchJson<LogDependencyReview>(
     `/api/audit/logs/${encodeURIComponent(id)}/review-dependencies`,
     { headers },
-    'Failed to review audit log dependencies.'
+    'Failed to review audit log dependencies.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -223,7 +230,8 @@ export async function controlledDeleteAuditLog(
       headers,
       body: JSON.stringify(payload),
     },
-    'Failed to execute controlled deletion.'
+    'Failed to execute controlled deletion.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -272,7 +280,8 @@ export async function fetchAccountCleanupAudit(): Promise<AccountCleanupAuditRes
   return apiFetchJson<AccountCleanupAuditResponse>(
     '/api/admin/account-cleanup-audit',
     { headers },
-    'Failed to run cross-collection account cleanup audit.'
+    'Failed to run cross-collection account cleanup audit.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -289,6 +298,7 @@ export async function approveAccountCleanup(payload: {
       headers,
       body: JSON.stringify(payload),
     },
-    'Failed to approve account cleanup.'
+    'Failed to approve account cleanup.',
+    { preferSameOriginInPreview: true }
   );
 }

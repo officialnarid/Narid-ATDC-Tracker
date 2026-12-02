@@ -7,7 +7,15 @@ import {
   type VerifiedCaller,
   recordEnterpriseAuditEvent,
 } from './serverSecurityAudit.ts';
-import { getCachedRolePermissionsDoc, invalidateConfigCaches } from './serverPerfCache.ts';
+import {
+  getCachedDepartments,
+  getCachedFloors,
+  getCachedRawShifts,
+  getCachedRolePermissionsDoc,
+  getCachedSections,
+  getCachedSystemSettings,
+  invalidateConfigCaches,
+} from './serverPerfCache.ts';
 import {
   recordDbOpMetric,
   recordImportExportTelemetry,
@@ -245,7 +253,7 @@ export function registerMasterRoutes(app: express.Express, deps: MasterRoutesDep
         }
       }
 
-      if (resource === 'shifts' && committedIds.length > 0) {
+      if (committedIds.length > 0) {
         invalidateConfigCaches(db);
       }
 
@@ -417,23 +425,22 @@ export function registerMasterRoutes(app: express.Express, deps: MasterRoutesDep
       const caller = await requireVerifiedCaller(req, res, '*', 'Load Master Data');
       if (!caller) return;
 
-      const [floorsSnap, sectionsSnap, deptsSnap, shiftsSnap, settingsSnap] = await Promise.all([
-        db.collection('floors').get(),
-        db.collection('sections').get(),
-        db.collection('departments').get(),
-        db.collection('shifts').get(),
-        db.collection('system_settings').doc('global').get(),
+      const [floorsRes, sectionsRes, deptsRes, shiftsRes, settingsRes] = await Promise.all([
+        getCachedFloors(db),
+        getCachedSections(db),
+        getCachedDepartments(db),
+        getCachedRawShifts(db),
+        getCachedSystemSettings(db, {}),
       ]);
 
-      const floors = floorsSnap.docs
-        .map((d) => ({ id: d.id, ...(d.data() || {}) }))
-        .sort((a: any, b: any) => (Number(a.order) || 0) - (Number(b.order) || 0));
-      const sections = sectionsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
-      const departments = deptsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
-      const shifts = shiftsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
-      const settings = settingsSnap.exists ? settingsSnap.data() : null;
-
-      return res.json({ success: true, floors, sections, departments, shifts, settings });
+      return res.json({
+        success: true,
+        floors: floorsRes.floors,
+        sections: sectionsRes.sections,
+        departments: deptsRes.departments,
+        shifts: shiftsRes.shifts,
+        settings: settingsRes.exists ? settingsRes.data : null,
+      });
     } catch (err: any) {
       console.error('[API Masters All] Error:', err);
       return res.status(500).json({ success: false, error: 'Failed to load master data.' });
@@ -444,10 +451,7 @@ export function registerMasterRoutes(app: express.Express, deps: MasterRoutesDep
     try {
       const caller = await requireVerifiedCaller(req, res, '*', 'List Production Lines');
       if (!caller) return;
-      const snap = await db.collection('floors').get();
-      const floors = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() || {}) }))
-        .sort((a: any, b: any) => (Number(a.order) || 0) - (Number(b.order) || 0));
+      const { floors } = await getCachedFloors(db);
       return res.json({ success: true, floors });
     } catch (err: any) {
       console.error('[API List Floors] Error:', err);
@@ -486,7 +490,7 @@ export function registerMasterRoutes(app: express.Express, deps: MasterRoutesDep
         order: parsed.data.order ?? existing.length + 1,
         updatedAt: new Date().toISOString(),
       };
-      await db.collection('floors').doc(payload.id).set(payload);
+      await db.collection('floors').doc(payload.id).set(payload, { merge: true });
       invalidateConfigCaches(db);
 
       await recordEnterpriseAuditEvent(db, {
@@ -514,8 +518,7 @@ export function registerMasterRoutes(app: express.Express, deps: MasterRoutesDep
     try {
       const caller = await requireVerifiedCaller(req, res, '*', 'List Sections');
       if (!caller) return;
-      const snap = await db.collection('sections').get();
-      const sections = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const { sections } = await getCachedSections(db);
       return res.json({ success: true, sections });
     } catch (err: any) {
       console.error('[API List Sections] Error:', err);
@@ -553,7 +556,7 @@ export function registerMasterRoutes(app: express.Express, deps: MasterRoutesDep
         code: parsed.data.code || cleanName,
         updatedAt: new Date().toISOString(),
       };
-      await db.collection('sections').doc(payload.id).set(payload);
+      await db.collection('sections').doc(payload.id).set(payload, { merge: true });
       invalidateConfigCaches(db);
 
       await recordEnterpriseAuditEvent(db, {
@@ -581,8 +584,7 @@ export function registerMasterRoutes(app: express.Express, deps: MasterRoutesDep
     try {
       const caller = await requireVerifiedCaller(req, res, '*', 'List Departments');
       if (!caller) return;
-      const snap = await db.collection('departments').get();
-      const departments = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const { departments } = await getCachedDepartments(db);
       return res.json({ success: true, departments });
     } catch (err: any) {
       console.error('[API List Departments] Error:', err);
@@ -620,7 +622,7 @@ export function registerMasterRoutes(app: express.Express, deps: MasterRoutesDep
         code: parsed.data.code || cleanName,
         updatedAt: new Date().toISOString(),
       };
-      await db.collection('departments').doc(payload.id).set(payload);
+      await db.collection('departments').doc(payload.id).set(payload, { merge: true });
       invalidateConfigCaches(db);
 
       await recordEnterpriseAuditEvent(db, {
@@ -648,8 +650,7 @@ export function registerMasterRoutes(app: express.Express, deps: MasterRoutesDep
     try {
       const caller = await requireVerifiedCaller(req, res, '*', 'List Shifts');
       if (!caller) return;
-      const snap = await db.collection('shifts').get();
-      const shifts = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+      const { shifts } = await getCachedRawShifts(db);
       return res.json({ success: true, shifts });
     } catch (err: any) {
       console.error('[API List Shifts] Error:', err);
@@ -671,7 +672,7 @@ export function registerMasterRoutes(app: express.Express, deps: MasterRoutesDep
       }
 
       const payload = { ...parsed.data, updatedAt: new Date().toISOString() };
-      await db.collection('shifts').doc(payload.id).set(payload);
+      await db.collection('shifts').doc(payload.id).set(payload, { merge: true });
       invalidateConfigCaches(db);
 
       await recordEnterpriseAuditEvent(db, {
@@ -699,8 +700,8 @@ export function registerMasterRoutes(app: express.Express, deps: MasterRoutesDep
     try {
       const caller = await requireVerifiedCaller(req, res, '*', 'Get System Settings');
       if (!caller) return;
-      const snap = await db.collection('system_settings').doc('global').get();
-      return res.json({ success: true, settings: snap.exists ? snap.data() : null });
+      const { exists, data } = await getCachedSystemSettings(db, {});
+      return res.json({ success: true, settings: exists ? data : null });
     } catch (err: any) {
       console.error('[API Get Settings] Error:', err);
       return res.status(500).json({ success: false, error: 'Failed to load system settings.' });

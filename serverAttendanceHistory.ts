@@ -6,6 +6,8 @@ import {
   recordEnterpriseAuditEvent,
 } from './serverSecurityAudit.ts';
 import {
+  getCachedHolidays,
+  getCachedLeaves,
   getCachedRolePermissionsDoc,
   getCachedShifts,
   getCachedSystemSettings,
@@ -41,7 +43,8 @@ export interface AttendanceHistoryRouterDeps {
     req: Request,
     res: Response,
     allowedRoles: string[] | '*',
-    actionLabel: string
+    actionLabel: string,
+    options?: { prefetchUserPermission?: boolean }
   ) => Promise<VerifiedCaller | null>;
   nowProvider?: () => number;
 }
@@ -148,7 +151,9 @@ async function requireHistoryReadCaller(
   res: Response,
   actionLabel: string
 ): Promise<VerifiedCaller | null> {
-  const caller = await requireVerifiedCaller(req, res, '*', actionLabel);
+  const caller = await requireVerifiedCaller(req, res, '*', actionLabel, {
+    prefetchUserPermission: true,
+  });
   if (!caller) return null;
 
   const allowed = await callerCanViewAttendanceHistory(db, caller);
@@ -209,14 +214,17 @@ async function loadBoundedClassificationData(
   const empPromise = options?.employeeId
     ? db
         .collection('employees')
-        .where('employeeId', '==', options.employeeId)
+        .doc(options.employeeId)
         .get()
-        .then(async (snap) => {
-          if (!snap.empty) {
-            return snap.docs.map((d) => d.data() as Employee & Record<string, any>);
+        .then(async (byDoc) => {
+          if (byDoc.exists) {
+            return [byDoc.data() as Employee & Record<string, any>];
           }
-          const byDoc = await db.collection('employees').doc(options.employeeId!).get();
-          return byDoc.exists ? [byDoc.data() as Employee & Record<string, any>] : [];
+          const snap = await db
+            .collection('employees')
+            .where('employeeId', '==', options.employeeId!)
+            .get();
+          return snap.docs.map((d) => d.data() as Employee & Record<string, any>);
         })
     : db
         .collection('employees')
@@ -249,16 +257,19 @@ async function loadBoundedClassificationData(
         .where('shiftDate', '<=', rangeEnd)
         .get();
 
-  const [employees, attSnap, rosterSnap, cachedShiftsRes, settingsRes, holidayDocs, leaveDocs] =
+  const [employees, attSnap, rosterSnap, cachedShiftsRes, settingsRes, holidaysRes, leavesRes] =
     await Promise.all([
       empPromise,
       attQuery,
       rosterQuery,
       getCachedShifts(db, DEFAULT_SHIFTS),
       getCachedSystemSettings(db, {}),
-      safeGetCollectionDocs<Record<string, any>>(db, 'holidays'),
-      safeGetCollectionDocs<Record<string, any>>(db, 'leaves'),
+      getCachedHolidays(db),
+      getCachedLeaves(db),
     ]);
+
+  const holidayDocs = holidaysRes.holidays;
+  const leaveDocs = leavesRes.leaves;
 
   const rawShifts: Shift[] =
     Array.isArray(cachedShiftsRes?.shifts) && cachedShiftsRes.shifts.length > 0

@@ -353,7 +353,8 @@ export async function executeEmployeeBulkAction(params: {
         ...(params.reason ? { reason: params.reason } : {}),
       }),
     },
-    'Employee bulk action failed.'
+    'Employee bulk action failed.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -375,7 +376,8 @@ export async function executeMasterBulkStatus(params: {
         confirmed: true,
       }),
     },
-    'Master configuration bulk status update failed.'
+    'Master configuration bulk status update failed.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -395,6 +397,7 @@ export async function executeUsersBulkStatus(params: {
         confirmed: true,
       }),
     },
-    'User accounts bulk status update failed.'
+    'User accounts bulk status update failed.',
+    { preferSameOriginInPreview: true }
   );
 }

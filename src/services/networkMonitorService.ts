@@ -1,5 +1,5 @@
 import { auth } from '../firebase';
-import { apiUrl, isApiBaseUsableForCurrentOrigin } from '../config/api';
+import { apiUrlForPreviewAwareFetch, isApiBaseUsableForCurrentOrigin } from '../config/api';
 import { getAuthHeaders } from './auditService';
 import { queueClientTelemetry } from '../utils/perfMonitor';
 import { flushQueuedClientTelemetry } from './monitoringService';
@@ -199,7 +199,7 @@ export async function runSingleNetworkProbe(options?: {
 
   try {
     const headers = await getAuthHeaders();
-    const targetUrl = apiUrl(`/api/network/ping?_t=${Date.now()}`);
+    const targetUrl = apiUrlForPreviewAwareFetch(`/api/network/ping?_t=${Date.now()}`);
     const t0 = performance.now();
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
@@ -209,6 +209,7 @@ export async function runSingleNetworkProbe(options?: {
         method: 'GET',
         headers,
         cache: 'no-store',
+        credentials: targetUrl.startsWith('/') ? 'include' : undefined,
         signal: controller.signal,
       });
       const rttMs = round2(Math.max(0.1, performance.now() - t0));
@@ -299,12 +300,13 @@ export async function runControlledSpeedTest(payloadBytes = 262_144): Promise<Ma
   const headers = await getAuthHeaders();
 
   // 1. Download test
-  const dlUrl = apiUrl(`/api/network/speedtest/download?bytes=${safeBytes}&_t=${Date.now()}`);
+  const dlUrl = apiUrlForPreviewAwareFetch(`/api/network/speedtest/download?bytes=${safeBytes}&_t=${Date.now()}`);
   const dlStart = performance.now();
   const dlRes = await fetch(dlUrl, {
     method: 'GET',
     headers,
     cache: 'no-store',
+    credentials: dlUrl.startsWith('/') ? 'include' : undefined,
   });
   if (!dlRes.ok) {
     throw new Error(`Download speed test failed with HTTP ${dlRes.status}.`);
@@ -316,7 +318,7 @@ export async function runControlledSpeedTest(payloadBytes = 262_144): Promise<Ma
 
   // 2. Upload test
   const ulPayload = new Uint8Array(safeBytes);
-  const ulUrl = apiUrl(`/api/network/speedtest/upload?_t=${Date.now()}`);
+  const ulUrl = apiUrlForPreviewAwareFetch(`/api/network/speedtest/upload?_t=${Date.now()}`);
   const tokenHeader =
     headers && typeof headers === 'object' ? (headers as Record<string, string>) : {};
   const ulHeaders: Record<string, string> = {
@@ -329,6 +331,7 @@ export async function runControlledSpeedTest(payloadBytes = 262_144): Promise<Ma
     headers: ulHeaders,
     body: ulPayload,
     cache: 'no-store',
+    credentials: ulUrl.startsWith('/') ? 'include' : undefined,
   });
   if (!ulRes.ok) {
     throw new Error(`Upload speed test failed with HTTP ${ulRes.status}.`);

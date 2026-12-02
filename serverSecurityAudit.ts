@@ -251,6 +251,32 @@ export async function removeUserUidIndex(db: AdminFirestoreLike, uid?: string | 
   }
 }
 
+const inFlightTokenVerifications = new WeakMap<
+  object,
+  Map<string, Promise<AdminDecodedTokenLike>>
+>();
+
+function verifyIdTokenCoalesced(
+  auth: AdminAuthLike,
+  token: string
+): Promise<AdminDecodedTokenLike> {
+  let map = inFlightTokenVerifications.get(auth as object);
+  if (!map) {
+    map = new Map();
+    inFlightTokenVerifications.set(auth as object, map);
+  }
+  const existing = map.get(token);
+  if (existing) {
+    return existing;
+  }
+  // Strictly checkRevoked = true via Firebase Admin SDK (0ms TTL: removed immediately on settlement)
+  const pending = auth.verifyIdToken(token, true).finally(() => {
+    map!.delete(token);
+  });
+  map.set(token, pending);
+  return pending;
+}
+
 // ============================================================================
 // 1. Cryptographic Firebase Admin ID Token Verifier + Strictly UID-Based RBAC
 //    (Zero Email Bypasses, Zero Prefixes, Revocation Enforced)
@@ -285,7 +311,7 @@ export async function verifyCallerIdentity(
   let decoded: AdminDecodedTokenLike;
   try {
     // Strictly checkRevoked = true via Firebase Admin SDK (never weakened)
-    decoded = await auth.verifyIdToken(token, true);
+    decoded = await verifyIdTokenCoalesced(auth, token);
   } catch (verifyErr: any) {
     const msg = String(verifyErr?.message || verifyErr?.code || 'Invalid or revoked Firebase ID token.');
     const err: any = new Error(

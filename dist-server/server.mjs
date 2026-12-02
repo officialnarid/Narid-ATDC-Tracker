@@ -381,6 +381,114 @@ async function getCachedSystemSettings(db, defaultSettings = {}) {
     cacheHit: false
   };
 }
+async function getCachedFloors(db) {
+  const store = getStore(db);
+  const now = Date.now();
+  if (store.floors && store.floors.expiresAt > now) {
+    return { floors: store.floors.value, cacheHit: true };
+  }
+  if (!store.floorsInFlight) {
+    store.floorsInFlight = db.collection("floors").get().then((snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() || {} })).sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+      store.floors = { value: list, expiresAt: Date.now() + CONFIG_TTL_MS };
+      return list;
+    }).finally(() => {
+      store.floorsInFlight = void 0;
+    });
+  }
+  const floors = await store.floorsInFlight;
+  return { floors, cacheHit: false };
+}
+async function getCachedSections(db) {
+  const store = getStore(db);
+  const now = Date.now();
+  if (store.sections && store.sections.expiresAt > now) {
+    return { sections: store.sections.value, cacheHit: true };
+  }
+  if (!store.sectionsInFlight) {
+    store.sectionsInFlight = db.collection("sections").get().then((snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
+      store.sections = { value: list, expiresAt: Date.now() + CONFIG_TTL_MS };
+      return list;
+    }).finally(() => {
+      store.sectionsInFlight = void 0;
+    });
+  }
+  const sections = await store.sectionsInFlight;
+  return { sections, cacheHit: false };
+}
+async function getCachedDepartments(db) {
+  const store = getStore(db);
+  const now = Date.now();
+  if (store.departments && store.departments.expiresAt > now) {
+    return { departments: store.departments.value, cacheHit: true };
+  }
+  if (!store.departmentsInFlight) {
+    store.departmentsInFlight = db.collection("departments").get().then((snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
+      store.departments = { value: list, expiresAt: Date.now() + CONFIG_TTL_MS };
+      return list;
+    }).finally(() => {
+      store.departmentsInFlight = void 0;
+    });
+  }
+  const departments = await store.departmentsInFlight;
+  return { departments, cacheHit: false };
+}
+async function getCachedRawShifts(db) {
+  const store = getStore(db);
+  const now = Date.now();
+  if (store.rawShifts && store.rawShifts.expiresAt > now) {
+    return { shifts: store.rawShifts.value, cacheHit: true };
+  }
+  if (!store.rawShiftsInFlight) {
+    store.rawShiftsInFlight = db.collection("shifts").get().then((snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
+      store.rawShifts = { value: list, expiresAt: Date.now() + CONFIG_TTL_MS };
+      return list;
+    }).finally(() => {
+      store.rawShiftsInFlight = void 0;
+    });
+  }
+  const shifts = await store.rawShiftsInFlight;
+  return { shifts, cacheHit: false };
+}
+async function getCachedHolidays(db) {
+  const store = getStore(db);
+  const now = Date.now();
+  if (store.holidays && store.holidays.expiresAt > now) {
+    return { holidays: store.holidays.value, cacheHit: true };
+  }
+  if (!store.holidaysInFlight) {
+    store.holidaysInFlight = db.collection("holidays").get().then((snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
+      store.holidays = { value: list, expiresAt: Date.now() + ROLE_TTL_MS };
+      return list;
+    }).catch(() => []).finally(() => {
+      store.holidaysInFlight = void 0;
+    });
+  }
+  const holidays = await store.holidaysInFlight;
+  return { holidays, cacheHit: false };
+}
+async function getCachedLeaves(db) {
+  const store = getStore(db);
+  const now = Date.now();
+  if (store.leaves && store.leaves.expiresAt > now) {
+    return { leaves: store.leaves.value, cacheHit: true };
+  }
+  if (!store.leavesInFlight) {
+    store.leavesInFlight = db.collection("leaves").get().then((snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
+      store.leaves = { value: list, expiresAt: Date.now() + ROLE_TTL_MS };
+      return list;
+    }).catch(() => []).finally(() => {
+      store.leavesInFlight = void 0;
+    });
+  }
+  const leaves = await store.leavesInFlight;
+  return { leaves, cacheHit: false };
+}
 async function getCachedRoleDefDoc(db, roleId) {
   const cleanRole = String(roleId || "").trim().toLowerCase();
   if (!cleanRole) return { exists: false, data: void 0, cacheHit: false };
@@ -450,6 +558,12 @@ function invalidateRoleCaches(db, roleId) {
 function invalidateConfigCaches(db) {
   const store = getStore(db);
   store.shifts = void 0;
+  store.rawShifts = void 0;
+  store.floors = void 0;
+  store.sections = void 0;
+  store.departments = void 0;
+  store.holidays = void 0;
+  store.leaves = void 0;
   store.systemSettings = void 0;
 }
 async function runWithOptionalClientRequestDedup(db, dedupKey, task) {
@@ -898,6 +1012,23 @@ async function removeUserUidIndex(db, uid) {
   } catch {
   }
 }
+var inFlightTokenVerifications = /* @__PURE__ */ new WeakMap();
+function verifyIdTokenCoalesced(auth, token) {
+  let map = inFlightTokenVerifications.get(auth);
+  if (!map) {
+    map = /* @__PURE__ */ new Map();
+    inFlightTokenVerifications.set(auth, map);
+  }
+  const existing = map.get(token);
+  if (existing) {
+    return existing;
+  }
+  const pending = auth.verifyIdToken(token, true).finally(() => {
+    map.delete(token);
+  });
+  map.set(token, pending);
+  return pending;
+}
 async function verifyCallerIdentity(req, db, auth, _projectId, options) {
   const authHeader = req.headers.authorization || "";
   if (!authHeader.startsWith("Bearer ")) {
@@ -915,7 +1046,7 @@ async function verifyCallerIdentity(req, db, auth, _projectId, options) {
   const tokenVerifyStartMs = performance.now();
   let decoded;
   try {
-    decoded = await auth.verifyIdToken(token, true);
+    decoded = await verifyIdTokenCoalesced(auth, token);
   } catch (verifyErr) {
     const msg = String(verifyErr?.message || verifyErr?.code || "Invalid or revoked Firebase ID token.");
     const err = new Error(
@@ -12030,7 +12161,9 @@ async function callerCanViewAttendanceHistory(db, caller) {
   }
 }
 async function requireHistoryReadCaller(db, requireVerifiedCaller, req, res, actionLabel) {
-  const caller = await requireVerifiedCaller(req, res, "*", actionLabel);
+  const caller = await requireVerifiedCaller(req, res, "*", actionLabel, {
+    prefetchUserPermission: true
+  });
   if (!caller) return null;
   const allowed = await callerCanViewAttendanceHistory(db, caller);
   if (!allowed) {
@@ -12056,34 +12189,28 @@ async function requireHistoryReadCaller(db, requireVerifiedCaller, req, res, act
   }
   return caller;
 }
-async function safeGetCollectionDocs(db, collectionName) {
-  try {
-    const snap = await db.collection(collectionName).get();
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  } catch {
-    return [];
-  }
-}
 async function loadBoundedClassificationData(db, rangeStart, rangeEnd, nowMs, options) {
   const todayIstKey = getTodayIstDateKey(nowMs);
-  const empPromise = options?.employeeId ? db.collection("employees").where("employeeId", "==", options.employeeId).get().then(async (snap) => {
-    if (!snap.empty) {
-      return snap.docs.map((d) => d.data());
+  const empPromise = options?.employeeId ? db.collection("employees").doc(options.employeeId).get().then(async (byDoc) => {
+    if (byDoc.exists) {
+      return [byDoc.data()];
     }
-    const byDoc = await db.collection("employees").doc(options.employeeId).get();
-    return byDoc.exists ? [byDoc.data()] : [];
+    const snap = await db.collection("employees").where("employeeId", "==", options.employeeId).get();
+    return snap.docs.map((d) => d.data());
   }) : db.collection("employees").get().then((snap) => snap.docs.map((d) => d.data()));
   const attQuery = options?.employeeId ? db.collection("attendance").where("employeeId", "==", options.employeeId).where("shiftDate", ">=", rangeStart).where("shiftDate", "<=", rangeEnd).get() : db.collection("attendance").where("shiftDate", ">=", rangeStart).where("shiftDate", "<=", rangeEnd).get();
   const rosterQuery = options?.employeeId ? db.collection("shift_rosters").where("employeeId", "==", options.employeeId).where("shiftDate", ">=", rangeStart).where("shiftDate", "<=", rangeEnd).get() : db.collection("shift_rosters").where("shiftDate", ">=", rangeStart).where("shiftDate", "<=", rangeEnd).get();
-  const [employees, attSnap, rosterSnap, cachedShiftsRes, settingsRes, holidayDocs, leaveDocs] = await Promise.all([
+  const [employees, attSnap, rosterSnap, cachedShiftsRes, settingsRes, holidaysRes, leavesRes] = await Promise.all([
     empPromise,
     attQuery,
     rosterQuery,
     getCachedShifts(db, DEFAULT_SHIFTS2),
     getCachedSystemSettings(db, {}),
-    safeGetCollectionDocs(db, "holidays"),
-    safeGetCollectionDocs(db, "leaves")
+    getCachedHolidays(db),
+    getCachedLeaves(db)
   ]);
+  const holidayDocs = holidaysRes.holidays;
+  const leaveDocs = leavesRes.leaves;
   const rawShifts = Array.isArray(cachedShiftsRes?.shifts) && cachedShiftsRes.shifts.length > 0 ? cachedShiftsRes.shifts : DEFAULT_SHIFTS2;
   const settings = settingsRes?.data || {};
   const shiftsById = /* @__PURE__ */ new Map();
@@ -14891,7 +15018,7 @@ function registerMasterRoutes(app, deps) {
           });
         }
       }
-      if (resource === "shifts" && committedIds.length > 0) {
+      if (committedIds.length > 0) {
         invalidateConfigCaches(db);
       }
       await recordEnterpriseAuditEvent(db, {
@@ -15041,19 +15168,21 @@ function registerMasterRoutes(app, deps) {
     try {
       const caller = await requireVerifiedCaller(req, res, "*", "Load Master Data");
       if (!caller) return;
-      const [floorsSnap, sectionsSnap, deptsSnap, shiftsSnap, settingsSnap] = await Promise.all([
-        db.collection("floors").get(),
-        db.collection("sections").get(),
-        db.collection("departments").get(),
-        db.collection("shifts").get(),
-        db.collection("system_settings").doc("global").get()
+      const [floorsRes, sectionsRes, deptsRes, shiftsRes, settingsRes] = await Promise.all([
+        getCachedFloors(db),
+        getCachedSections(db),
+        getCachedDepartments(db),
+        getCachedRawShifts(db),
+        getCachedSystemSettings(db, {})
       ]);
-      const floors = floorsSnap.docs.map((d) => ({ id: d.id, ...d.data() || {} })).sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
-      const sections = sectionsSnap.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
-      const departments = deptsSnap.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
-      const shifts = shiftsSnap.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
-      const settings = settingsSnap.exists ? settingsSnap.data() : null;
-      return res.json({ success: true, floors, sections, departments, shifts, settings });
+      return res.json({
+        success: true,
+        floors: floorsRes.floors,
+        sections: sectionsRes.sections,
+        departments: deptsRes.departments,
+        shifts: shiftsRes.shifts,
+        settings: settingsRes.exists ? settingsRes.data : null
+      });
     } catch (err) {
       console.error("[API Masters All] Error:", err);
       return res.status(500).json({ success: false, error: "Failed to load master data." });
@@ -15063,8 +15192,7 @@ function registerMasterRoutes(app, deps) {
     try {
       const caller = await requireVerifiedCaller(req, res, "*", "List Production Lines");
       if (!caller) return;
-      const snap = await db.collection("floors").get();
-      const floors = snap.docs.map((d) => ({ id: d.id, ...d.data() || {} })).sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+      const { floors } = await getCachedFloors(db);
       return res.json({ success: true, floors });
     } catch (err) {
       console.error("[API List Floors] Error:", err);
@@ -15099,7 +15227,7 @@ function registerMasterRoutes(app, deps) {
         order: parsed.data.order ?? existing.length + 1,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
-      await db.collection("floors").doc(payload.id).set(payload);
+      await db.collection("floors").doc(payload.id).set(payload, { merge: true });
       invalidateConfigCaches(db);
       await recordEnterpriseAuditEvent(db, {
         req,
@@ -15124,8 +15252,7 @@ function registerMasterRoutes(app, deps) {
     try {
       const caller = await requireVerifiedCaller(req, res, "*", "List Sections");
       if (!caller) return;
-      const snap = await db.collection("sections").get();
-      const sections = snap.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
+      const { sections } = await getCachedSections(db);
       return res.json({ success: true, sections });
     } catch (err) {
       console.error("[API List Sections] Error:", err);
@@ -15159,7 +15286,7 @@ function registerMasterRoutes(app, deps) {
         code: parsed.data.code || cleanName,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
-      await db.collection("sections").doc(payload.id).set(payload);
+      await db.collection("sections").doc(payload.id).set(payload, { merge: true });
       invalidateConfigCaches(db);
       await recordEnterpriseAuditEvent(db, {
         req,
@@ -15184,8 +15311,7 @@ function registerMasterRoutes(app, deps) {
     try {
       const caller = await requireVerifiedCaller(req, res, "*", "List Departments");
       if (!caller) return;
-      const snap = await db.collection("departments").get();
-      const departments = snap.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
+      const { departments } = await getCachedDepartments(db);
       return res.json({ success: true, departments });
     } catch (err) {
       console.error("[API List Departments] Error:", err);
@@ -15219,7 +15345,7 @@ function registerMasterRoutes(app, deps) {
         code: parsed.data.code || cleanName,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
-      await db.collection("departments").doc(payload.id).set(payload);
+      await db.collection("departments").doc(payload.id).set(payload, { merge: true });
       invalidateConfigCaches(db);
       await recordEnterpriseAuditEvent(db, {
         req,
@@ -15244,8 +15370,7 @@ function registerMasterRoutes(app, deps) {
     try {
       const caller = await requireVerifiedCaller(req, res, "*", "List Shifts");
       if (!caller) return;
-      const snap = await db.collection("shifts").get();
-      const shifts = snap.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
+      const { shifts } = await getCachedRawShifts(db);
       return res.json({ success: true, shifts });
     } catch (err) {
       console.error("[API List Shifts] Error:", err);
@@ -15264,7 +15389,7 @@ function registerMasterRoutes(app, deps) {
         });
       }
       const payload = { ...parsed.data, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
-      await db.collection("shifts").doc(payload.id).set(payload);
+      await db.collection("shifts").doc(payload.id).set(payload, { merge: true });
       invalidateConfigCaches(db);
       await recordEnterpriseAuditEvent(db, {
         req,
@@ -15289,8 +15414,8 @@ function registerMasterRoutes(app, deps) {
     try {
       const caller = await requireVerifiedCaller(req, res, "*", "Get System Settings");
       if (!caller) return;
-      const snap = await db.collection("system_settings").doc("global").get();
-      return res.json({ success: true, settings: snap.exists ? snap.data() : null });
+      const { exists, data } = await getCachedSystemSettings(db, {});
+      return res.json({ success: true, settings: exists ? data : null });
     } catch (err) {
       console.error("[API Get Settings] Error:", err);
       return res.status(500).json({ success: false, error: "Failed to load system settings." });
@@ -15423,11 +15548,23 @@ async function loadWifiSettings(db, opts) {
   if (!opts?.forceFresh && cache.settings && !cache.settings.enforcementEnabled && nowMs - cache.settingsLoadedAtMs < 3e3) {
     return cache.settings;
   }
-  const snap = await db.collection(COL_WIFI_SETTINGS).doc(SETTINGS_DOC_ID).get();
-  const settings = snap.exists ? normalizeSettingsDoc(snap.data()) : { ...DEFAULT_WIFI_SETTINGS };
-  cache.settings = settings;
-  cache.settingsLoadedAtMs = nowMs;
-  return settings;
+  if (!opts?.forceFresh && cache.settingsInFlight) {
+    return cache.settingsInFlight;
+  }
+  const pending = db.collection(COL_WIFI_SETTINGS).doc(SETTINGS_DOC_ID).get().then((snap) => {
+    const settings = snap.exists ? normalizeSettingsDoc(snap.data()) : { ...DEFAULT_WIFI_SETTINGS };
+    cache.settings = settings;
+    cache.settingsLoadedAtMs = nowMs;
+    return settings;
+  }).finally(() => {
+    if (cache.settingsInFlight === pending) {
+      cache.settingsInFlight = void 0;
+    }
+  });
+  if (!opts?.forceFresh) {
+    cache.settingsInFlight = pending;
+  }
+  return pending;
 }
 async function loadWifiBundle(db, settings, opts) {
   const nowMs = opts?.nowMs ?? Date.now();
@@ -15435,24 +15572,36 @@ async function loadWifiBundle(db, settings, opts) {
   if (!opts?.forceFresh && cache.bundle && cache.bundle.policyVersion === settings.policyVersion && nowMs - cache.bundle.loadedAtMs < 3e4) {
     return cache.bundle;
   }
-  const [netsSnap, adminPolicySnap, userPolicySnap] = await Promise.all([
+  if (!opts?.forceFresh && cache.bundleInFlight) {
+    return cache.bundleInFlight;
+  }
+  const pending = Promise.all([
     db.collection(COL_WIFI_NETWORKS).get(),
     db.collection(COL_WIFI_POLICIES).doc("admin").get(),
     db.collection(COL_WIFI_POLICIES).doc("user").get()
-  ]);
-  const networks = netsSnap.docs.map((doc) => normalizeNetworkDoc(doc.id, doc.data())).sort((a, b) => a.networkName.localeCompare(b.networkName));
-  const policies = {
-    admin: adminPolicySnap.exists ? normalizePolicyDoc("admin", adminPolicySnap.data()) : defaultRolePolicy("admin"),
-    user: userPolicySnap.exists ? normalizePolicyDoc("user", userPolicySnap.data()) : defaultRolePolicy("user")
-  };
-  const bundle = {
-    policyVersion: settings.policyVersion,
-    networks,
-    policies,
-    loadedAtMs: nowMs
-  };
-  cache.bundle = bundle;
-  return bundle;
+  ]).then(([netsSnap, adminPolicySnap, userPolicySnap]) => {
+    const networks = netsSnap.docs.map((doc) => normalizeNetworkDoc(doc.id, doc.data())).sort((a, b) => a.networkName.localeCompare(b.networkName));
+    const policies = {
+      admin: adminPolicySnap.exists ? normalizePolicyDoc("admin", adminPolicySnap.data()) : defaultRolePolicy("admin"),
+      user: userPolicySnap.exists ? normalizePolicyDoc("user", userPolicySnap.data()) : defaultRolePolicy("user")
+    };
+    const bundle = {
+      policyVersion: settings.policyVersion,
+      networks,
+      policies,
+      loadedAtMs: nowMs
+    };
+    cache.bundle = bundle;
+    return bundle;
+  }).finally(() => {
+    if (cache.bundleInFlight === pending) {
+      cache.bundleInFlight = void 0;
+    }
+  });
+  if (!opts?.forceFresh) {
+    cache.bundleInFlight = pending;
+  }
+  return pending;
 }
 async function bumpPolicyVersion(db, actorLabel, nowIso, patch) {
   const ref = db.collection(COL_WIFI_SETTINGS).doc(SETTINGS_DOC_ID);

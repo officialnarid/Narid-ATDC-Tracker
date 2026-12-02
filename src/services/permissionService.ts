@@ -456,7 +456,8 @@ export async function saveRolePermissions(
         modulePermissions,
       }),
     },
-    'Failed to update role permissions.'
+    'Failed to update role permissions.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -478,7 +479,8 @@ export async function saveRoleDefinition(payload: {
       headers,
       body: JSON.stringify(payload),
     },
-    'Failed to save role definition.'
+    'Failed to save role definition.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -493,7 +495,8 @@ export async function deleteCustomRole(roleId: string): Promise<void> {
       method: 'DELETE',
       headers,
     },
-    'Failed to delete custom role.'
+    'Failed to delete custom role.',
+    { preferSameOriginInPreview: true }
   );
 }
 
@@ -647,7 +650,8 @@ export async function saveUserIndividualPermissions(
         status,
       }),
     },
-    'Failed to update user permissions.'
+    'Failed to update user permissions.',
+    { preferSameOriginInPreview: true }
   );
 }
 
