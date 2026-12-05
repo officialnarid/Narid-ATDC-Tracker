@@ -19,7 +19,8 @@ import {
   FileSearch,
   Shield,
   ShieldAlert,
-  Activity
+  Activity,
+  ClipboardList
 } from 'lucide-react';
 import { UserRoleRecord } from '../types';
 import { isModuleAllowedForUser } from '../services/authService';
@@ -36,6 +37,7 @@ export type NavItem =
   | 'shifts'
   | 'history'
   | 'reports'
+  | 'production_dpr'
   | 'user_rights'
   | 'audit_logs'
   | 'security_management'
@@ -121,6 +123,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'shifts', label: 'Shift Management', icon: Clock },
     { id: 'history', label: 'Attendance History', icon: History },
     { id: 'reports', label: 'Reports & Export', icon: FileSpreadsheet },
+    { id: 'production_dpr', label: 'Production Report (DPR)', icon: ClipboardList },
     { id: 'user_rights', label: 'User Rights & Auth', icon: ShieldCheck },
     { id: 'audit_logs', label: 'Audit Logs & Security', icon: FileSearch },
     { id: 'security_management', label: 'Security & Lockouts', icon: ShieldAlert },
@@ -134,6 +137,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const allowedTopItems = topNavItems.filter(item => isModuleAllowedForUser(currentUserRole, item.id));
   const allowedBottomItems = bottomNavItems.filter(item =>
+    item.id === 'production_dpr' ||
     item.id === 'audit_logs' ||
     item.id === 'security_management' ||
     item.id === 'user_rights' ||

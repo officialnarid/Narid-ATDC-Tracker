@@ -214,6 +214,7 @@ export type AuditCategory =
   | 'SETTINGS'
   | 'SECURITY'
   | 'AUDIT_LIFECYCLE'
+  | 'PRODUCTION'
   | 'SYSTEM';
 
 export interface GeoLocationInfo {
@@ -525,3 +526,5 @@ export interface ScanResult {
     totalPunchOutMs?: number;
   };
 }
+
+export * from './dpr';

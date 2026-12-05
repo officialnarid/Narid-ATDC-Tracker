@@ -71,6 +71,7 @@ const DepartmentManagement = lazyWithRetry(() => import('./components/Department
 const ShiftManagement = lazyWithRetry(() => import('./components/ShiftManagement'), m => m.ShiftManagement, 'shifts');
 const AttendanceHistory = lazyWithRetry(() => import('./components/AttendanceHistory'), m => m.AttendanceHistory, 'history');
 const Reports = lazyWithRetry(() => import('./components/Reports'), m => m.Reports, 'reports');
+const ProductionReportDPR = lazyWithRetry(() => import('./components/ProductionReportDPR'), m => m.ProductionReportDPR, 'production_dpr');
 const UserRights = lazyWithRetry(() => import('./components/UserRights'), m => m.UserRights, 'user_rights');
 const AuditLogsManagement = lazyWithRetry(() => import('./components/AuditLogsManagement'), m => m.AuditLogsManagement, 'audit_logs');
 const SecurityManagement = lazyWithRetry(() => import('./components/SecurityManagement'), m => m.SecurityManagement, 'security_management');
@@ -91,6 +92,7 @@ const VALID_TABS: NavItem[] = [
   'shifts',
   'history',
   'reports',
+  'production_dpr',
   'user_rights',
   'audit_logs',
   'security_management',
@@ -730,10 +732,10 @@ export default function App() {
   const isFullscreenAny = isFullscreenDashboard || isFullscreenScanner;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-100 font-sans antialiased text-slate-800">
-      {/* Industrial Left Sidebar (Filtered by Role, hides completely in Full Screen Mode) */}
+    <div className="flex h-screen w-screen overflow-hidden bg-slate-100 font-sans antialiased text-slate-800 print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
+      {/* Industrial Left Sidebar (Filtered by Role, hides completely in Full Screen Mode and Print Mode) */}
       <div 
-        className={`transition-all duration-200 ease-in-out shrink-0 ${
+        className={`transition-all duration-200 ease-in-out shrink-0 print:hidden ${
           isFullscreenAny
             ? 'w-0 -translate-x-full opacity-0 pointer-events-none hidden' 
             : 'w-64 translate-x-0 opacity-100 block'
@@ -752,21 +754,23 @@ export default function App() {
       </div>
 
       {/* Main Workspace (Expands to 100% full width smoothly) */}
-      <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0 transition-all duration-200 ease-in-out w-full">
-        {/* Top Header Bar (Hidden completely in Attendance Scanner Full Screen Mode) */}
+      <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0 transition-all duration-200 ease-in-out w-full print:block print:h-auto print:overflow-visible">
+        {/* Top Header Bar (Hidden completely in Attendance Scanner Full Screen Mode and Print Mode) */}
         {!isFullscreenScanner && (
-          <Header 
-            shifts={shifts}
-            onOpenScanner={() => handleSelectTab('scanner')}
-            onRefreshData={() => loadAllMasterData(false, { force: true })}
-            currentUserRole={currentUserRole}
-            onLogout={() => handleLogout('logout')}
-            onToggleMobileNav={() => setIsMobileNavOpen(prev => !prev)}
-          />
+          <div className="print:hidden">
+            <Header 
+              shifts={shifts}
+              onOpenScanner={() => handleSelectTab('scanner')}
+              onRefreshData={() => loadAllMasterData(false, { force: true })}
+              currentUserRole={currentUserRole}
+              onLogout={() => handleLogout('logout')}
+              onToggleMobileNav={() => setIsMobileNavOpen(prev => !prev)}
+            />
+          </div>
         )}
 
         {/* Active Page View Body */}
-        <main className="flex-1 overflow-y-auto transition-all duration-200 ease-in-out">
+        <main className="flex-1 overflow-y-auto transition-all duration-200 ease-in-out print:overflow-visible">
           {!isModuleAllowedForUser(currentUserRole, currentTab) ? (
             <UnauthorizedAccess 
               currentTab={currentTab} 
@@ -905,6 +909,25 @@ export default function App() {
                   currentUserRole={currentUserRole}
                   rolePermissions={rolePermissions}
                 />
+              )}
+
+              {currentTab === 'production_dpr' && isModuleAllowedForUser(currentUserRole, 'production_dpr') && (
+                currentUserRole.role?.toUpperCase() === 'SUPER_ADMIN' ? (
+                  <div className="p-4 sm:p-6 max-w-[1600px] mx-auto print:p-0 print:max-w-none">
+                    <ProductionReportDPR
+                      floors={floors}
+                      shifts={shifts}
+                      departments={departments}
+                      currentUserRole={currentUserRole}
+                    />
+                  </div>
+                ) : (
+                  <UnauthorizedAccess
+                    currentTab={currentTab}
+                    currentUserRole={currentUserRole}
+                    onGoHome={() => setCurrentTab(getDefaultTabForRole(currentUserRole.role, currentUserRole))}
+                  />
+                )
               )}
 
               {currentTab === 'user_rights' && isModuleAllowedForUser(currentUserRole, 'user_rights') && (

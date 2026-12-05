@@ -618,8 +618,9 @@ export function isModuleAllowedForUser(profile: UserRoleRecord | null | undefine
     return true; // Super Admin always has full access
   }
 
-  // Security Lockout Control, Company Wi-Fi Access Control, Audit Logs, User Rights & System Performance are strictly SUPER_ADMIN only
+  // Production Report (DPR), Security Lockout Control, Company Wi-Fi Access Control, Audit Logs, User Rights & System Performance are strictly SUPER_ADMIN only
   if (
+    tab === 'production_dpr' ||
     tab === 'security_management' ||
     tab === 'company_wifi_access' ||
     tab === 'audit_logs' ||

@@ -3,8 +3,8 @@ import express from "express";
 import cors from "cors";
 import fs2 from "fs";
 import path2 from "path";
-import crypto8 from "crypto";
-import { z as z9 } from "zod";
+import crypto9 from "crypto";
+import { z as z10 } from "zod";
 
 // serverFirebaseAdmin.ts
 import fs from "fs";
@@ -15457,9 +15457,2160 @@ function registerMasterRoutes(app, deps) {
   });
 }
 
-// serverCompanyWifi.ts
+// serverDpr.ts
 import crypto6 from "crypto";
 import { z as z7 } from "zod";
+
+// src/utils/dprCalculations.ts
+var DPR_HOURLY_SLOTS = [
+  { key: "h09_10", label: "09:00\u201310:00", shortLabel: "09\u201310" },
+  { key: "h10_11", label: "10:00\u201311:00", shortLabel: "10\u201311" },
+  { key: "h11_12", label: "11:00\u201312:00", shortLabel: "11\u201312" },
+  { key: "h12_13", label: "12:00\u201313:00", shortLabel: "12\u201313" },
+  { key: "h13_14", label: "13:00\u201314:00", shortLabel: "13\u201314" },
+  { key: "h14_15", label: "14:00\u201315:00", shortLabel: "14\u201315" },
+  { key: "h15_16", label: "15:00\u201316:00", shortLabel: "15\u201316" },
+  { key: "h16_17", label: "16:00\u201317:00", shortLabel: "16\u201317" },
+  { key: "h17_18", label: "17:00\u201318:00", shortLabel: "17\u201318" },
+  { key: "h18_19", label: "18:00\u201319:00", shortLabel: "18\u201319" },
+  { key: "h19_20", label: "19:00\u201320:00", shortLabel: "19\u201320" },
+  { key: "h20_21", label: "20:00\u201321:00", shortLabel: "20\u201321" },
+  { key: "h21_22", label: "21:00\u201322:00", shortLabel: "21\u201322" }
+];
+var DPR_NIGHT_HOURLY_SLOTS = [
+  { key: "h09_10", label: "20:00\u201321:00", shortLabel: "20\u201321" },
+  { key: "h10_11", label: "21:00\u201322:00", shortLabel: "21\u201322" },
+  { key: "h11_12", label: "22:00\u201323:00", shortLabel: "22\u201323" },
+  { key: "h12_13", label: "23:00\u201300:00", shortLabel: "23\u201300" },
+  { key: "h13_14", label: "00:00\u201301:00", shortLabel: "00\u201301" },
+  { key: "h14_15", label: "01:00\u201302:00", shortLabel: "01\u201302" },
+  { key: "h15_16", label: "02:00\u201303:00", shortLabel: "02\u201303" },
+  { key: "h16_17", label: "03:00\u201304:00", shortLabel: "03\u201304" },
+  { key: "h17_18", label: "04:00\u201305:00", shortLabel: "04\u201305" },
+  { key: "h18_19", label: "05:00\u201306:00", shortLabel: "05\u201306" },
+  { key: "h19_20", label: "06:00\u201307:00", shortLabel: "06\u201307" },
+  { key: "h20_21", label: "07:00\u201308:00", shortLabel: "07\u201308" },
+  { key: "h21_22", label: "08:00\u201309:00", shortLabel: "08\u201309" }
+];
+var DPR_HOURLY_SLOT_KEYS = DPR_HOURLY_SLOTS.map(
+  (slot) => slot.key
+);
+var DEFAULT_DPR_SHIFT_BREAK_CONFIG = {
+  day: {
+    lunch: { startTime: "", durationMinutes: 30 },
+    tea: { startTime: "", durationMinutes: 15 }
+  },
+  night: {
+    lunch: { startTime: "", durationMinutes: 30 },
+    tea: { startTime: "", durationMinutes: 20 }
+  }
+};
+function createDefaultDprShiftBreakConfig() {
+  return {
+    day: {
+      lunch: { ...DEFAULT_DPR_SHIFT_BREAK_CONFIG.day.lunch },
+      tea: { ...DEFAULT_DPR_SHIFT_BREAK_CONFIG.day.tea }
+    },
+    night: {
+      lunch: { ...DEFAULT_DPR_SHIFT_BREAK_CONFIG.night.lunch },
+      tea: { ...DEFAULT_DPR_SHIFT_BREAK_CONFIG.night.tea }
+    }
+  };
+}
+function normalizeDprShiftBreakConfig(raw) {
+  const def = createDefaultDprShiftBreakConfig();
+  if (!raw || typeof raw !== "object") return def;
+  const cleanTime = (v) => {
+    const str = String(v || "").trim();
+    return parseTimeToMinutes(str) !== null ? str : "";
+  };
+  const cleanDuration = (v, fallback) => {
+    const n = typeof v === "number" ? v : Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 180) return fallback;
+    return Math.round(n);
+  };
+  return {
+    day: {
+      lunch: {
+        startTime: cleanTime(raw.day?.lunch?.startTime),
+        durationMinutes: cleanDuration(
+          raw.day?.lunch?.durationMinutes,
+          def.day.lunch.durationMinutes
+        )
+      },
+      tea: {
+        startTime: cleanTime(raw.day?.tea?.startTime),
+        durationMinutes: cleanDuration(
+          raw.day?.tea?.durationMinutes,
+          def.day.tea.durationMinutes
+        )
+      }
+    },
+    night: {
+      lunch: {
+        startTime: cleanTime(raw.night?.lunch?.startTime),
+        durationMinutes: cleanDuration(
+          raw.night?.lunch?.durationMinutes,
+          def.night.lunch.durationMinutes
+        )
+      },
+      tea: {
+        startTime: cleanTime(raw.night?.tea?.startTime),
+        durationMinutes: cleanDuration(
+          raw.night?.tea?.durationMinutes,
+          def.night.tea.durationMinutes
+        )
+      }
+    },
+    ...raw.updatedAt ? { updatedAt: String(raw.updatedAt) } : {},
+    ...raw.updatedBy ? { updatedBy: String(raw.updatedBy) } : {}
+  };
+}
+function isNightShiftSelection(shiftId, shiftName) {
+  const combined = `${shiftId || ""} ${shiftName || ""}`.toLowerCase();
+  return combined.includes("night");
+}
+function getDprHourlySlotsForShift(shiftId, shiftName, shiftStartTime) {
+  const isNight = isNightShiftSelection(shiftId, shiftName);
+  const parsedStart = shiftStartTime ? parseTimeToMinutes(shiftStartTime) : null;
+  if (parsedStart !== null) {
+    const startHour = Math.floor(parsedStart / 60);
+    if (!isNight && startHour === 9) return DPR_HOURLY_SLOTS;
+    if (isNight && startHour === 20) return DPR_NIGHT_HOURLY_SLOTS;
+    return DPR_HOURLY_SLOT_KEYS.map((key, idx) => {
+      const h1 = (startHour + idx) % 24;
+      const h2 = (startHour + idx + 1) % 24;
+      const p1 = String(h1).padStart(2, "0");
+      const p2 = String(h2).padStart(2, "0");
+      return {
+        key,
+        label: `${p1}:00\u2013${p2}:00`,
+        shortLabel: `${p1}\u2013${p2}`
+      };
+    });
+  }
+  return isNight ? DPR_NIGHT_HOURLY_SLOTS : DPR_HOURLY_SLOTS;
+}
+var DEFAULT_SCHEDULED_SHIFT_MINUTES = 510;
+function createEmptyHourlySlots() {
+  return {
+    h09_10: null,
+    h10_11: null,
+    h11_12: null,
+    h12_13: null,
+    h13_14: null,
+    h14_15: null,
+    h15_16: null,
+    h16_17: null,
+    h17_18: null,
+    h18_19: null,
+    h19_20: null,
+    h20_21: null,
+    h21_22: null
+  };
+}
+function createZeroHourlySlotTotals() {
+  return {
+    h09_10: 0,
+    h10_11: 0,
+    h11_12: 0,
+    h12_13: 0,
+    h13_14: 0,
+    h14_15: 0,
+    h15_16: 0,
+    h16_17: 0,
+    h17_18: 0,
+    h18_19: 0,
+    h19_20: 0,
+    h20_21: 0,
+    h21_22: 0
+  };
+}
+function roundTo2Decimals(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100) / 100;
+}
+function parseNonNegativeNumberOrNull(raw) {
+  if (raw === null || raw === void 0 || raw === "") return null;
+  const num = typeof raw === "number" ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(num) || num < 0) return null;
+  return num;
+}
+function parseNonNegativeInt(raw) {
+  if (raw === null || raw === void 0 || raw === "") return 0;
+  const num = typeof raw === "number" ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(num) || num < 0) return 0;
+  return Math.floor(num);
+}
+function calculateManpowerDetails(input) {
+  const directManpower = parseNonNegativeInt(input.directManpower);
+  const indirectManpower = parseNonNegativeInt(input.indirectManpower);
+  const contractorDirectManpower = parseNonNegativeInt(input.contractorDirectManpower);
+  const totalManpower = directManpower + indirectManpower + contractorDirectManpower;
+  return {
+    directManpower,
+    indirectManpower,
+    contractorDirectManpower,
+    mpStatus: String(input.mpStatus || "").trim() || "Normal",
+    totalManpower
+  };
+}
+var HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+function parseTimeToMinutes(timeStr) {
+  const clean = String(timeStr || "").trim();
+  const match = HHMM_REGEX.exec(clean);
+  if (!match) return null;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  return hh * 60 + mm;
+}
+function formatMinutesToHHMM(totalMinutes) {
+  if (!Number.isFinite(totalMinutes) || totalMinutes <= 0) return "00:00";
+  const rounded = Math.round(totalMinutes);
+  const hh = Math.floor(rounded / 60);
+  const mm = rounded % 60;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+function calculateWorkingStatus(input) {
+  const fromMin = parseTimeToMinutes(input.fromTime);
+  const toMin = parseTimeToMinutes(input.toTime);
+  const scheduledShiftMinutes = typeof input.scheduledShiftMinutes === "number" && Number.isFinite(input.scheduledShiftMinutes) && input.scheduledShiftMinutes > 0 ? Math.round(input.scheduledShiftMinutes) : DEFAULT_SCHEDULED_SHIFT_MINUTES;
+  let totalWorkingMinutes = 0;
+  let crossesMidnight = false;
+  if (fromMin !== null && toMin !== null) {
+    if (toMin > fromMin) {
+      totalWorkingMinutes = toMin - fromMin;
+      crossesMidnight = false;
+    } else if (toMin < fromMin) {
+      totalWorkingMinutes = 1440 - fromMin + toMin;
+      crossesMidnight = true;
+    } else {
+      totalWorkingMinutes = 0;
+      crossesMidnight = false;
+    }
+  }
+  const totalWorkingHours = roundTo2Decimals(totalWorkingMinutes / 60);
+  const regularWorkingMinutes = Math.min(totalWorkingMinutes, scheduledShiftMinutes);
+  const regularWorkingHours = roundTo2Decimals(regularWorkingMinutes / 60);
+  const autoOtMinutes = Math.max(0, totalWorkingMinutes - scheduledShiftMinutes);
+  const autoOtHours = roundTo2Decimals(autoOtMinutes / 60);
+  let otHours = autoOtHours;
+  if (input.otHoursOverride !== null && input.otHoursOverride !== void 0 && Number.isFinite(input.otHoursOverride) && input.otHoursOverride >= 0) {
+    otHours = roundTo2Decimals(Math.min(input.otHoursOverride, totalWorkingHours));
+  }
+  return {
+    fromTime: String(input.fromTime || "").trim(),
+    toTime: String(input.toTime || "").trim(),
+    regularWorkingHours,
+    regularWorkingMinutes,
+    otHours,
+    totalWorkingHours,
+    totalWorkingMinutes,
+    crossesMidnight,
+    scheduledShiftMinutes,
+    status: input.status || "Completed"
+  };
+}
+function recomputeHourlyTable(inputRows) {
+  const slotTotals = createZeroHourlySlotTotals();
+  let totalUph = 0;
+  let grandTotalQuantity = 0;
+  const rows = inputRows.map((row, idx) => {
+    const normalizedSlots = createEmptyHourlySlots();
+    let rowTotal = 0;
+    for (const slotKey of DPR_HOURLY_SLOT_KEYS) {
+      const rawVal = row.slots?.[slotKey];
+      const parsed = parseNonNegativeNumberOrNull(rawVal);
+      normalizedSlots[slotKey] = parsed;
+      if (parsed !== null) {
+        rowTotal = roundTo2Decimals(rowTotal + parsed);
+        slotTotals[slotKey] = roundTo2Decimals(slotTotals[slotKey] + parsed);
+      }
+    }
+    const parsedUph = parseNonNegativeNumberOrNull(row.uph);
+    if (parsedUph !== null) {
+      totalUph = roundTo2Decimals(totalUph + parsedUph);
+    }
+    grandTotalQuantity = roundTo2Decimals(grandTotalQuantity + rowTotal);
+    return {
+      id: String(row.id || `hr_${idx + 1}`).trim(),
+      srNo: idx + 1,
+      modelName: String(row.modelName || "").trim(),
+      uph: parsedUph,
+      slots: normalizedSlots,
+      totalQuantity: rowTotal,
+      remarks: String(row.remarks || "").trim()
+    };
+  });
+  return {
+    rows,
+    totals: {
+      slots: slotTotals,
+      totalUph,
+      grandTotalQuantity
+    }
+  };
+}
+function recomputeSummaryTable(inputRows, fallbackDate = "") {
+  let totalPacking = 0;
+  let totalInput = 0;
+  let totalScrap = 0;
+  let totalRepairing = 0;
+  const rows = inputRows.map((row, idx) => {
+    const packing = roundTo2Decimals(Math.max(0, Number(row.packing) || 0));
+    const inputQty = roundTo2Decimals(Math.max(0, Number(row.input) || 0));
+    const scrap = roundTo2Decimals(Math.max(0, Number(row.scrap) || 0));
+    const repairing = roundTo2Decimals(Math.max(0, Number(row.repairing) || 0));
+    totalPacking = roundTo2Decimals(totalPacking + packing);
+    totalInput = roundTo2Decimals(totalInput + inputQty);
+    totalScrap = roundTo2Decimals(totalScrap + scrap);
+    totalRepairing = roundTo2Decimals(totalRepairing + repairing);
+    return {
+      id: String(row.id || `sum_${idx + 1}`).trim(),
+      sNo: idx + 1,
+      date: String(row.date || fallbackDate).trim(),
+      model: String(row.model || "").trim(),
+      packing,
+      input: inputQty,
+      scrap,
+      repairing,
+      remarks: String(row.remarks || "").trim()
+    };
+  });
+  return {
+    rows,
+    totals: {
+      totalPacking,
+      totalInput,
+      totalScrap,
+      totalRepairing
+    }
+  };
+}
+function mergeMinuteIntervals(intervals) {
+  const valid = intervals.filter((iv) => Number.isFinite(iv.start) && Number.isFinite(iv.end) && iv.end > iv.start).map((iv) => ({ start: iv.start, end: iv.end })).sort((a, b) => a.start - b.start || a.end - b.end);
+  if (valid.length === 0) return [];
+  const merged = [valid[0]];
+  for (let i = 1; i < valid.length; i += 1) {
+    const prev = merged[merged.length - 1];
+    const curr = valid[i];
+    if (curr.start <= prev.end) {
+      prev.end = Math.max(prev.end, curr.end);
+    } else {
+      merged.push(curr);
+    }
+  }
+  return merged;
+}
+function intersectMinuteIntervals(aList, bList) {
+  const aMerged = mergeMinuteIntervals(aList);
+  const bMerged = mergeMinuteIntervals(bList);
+  const result = [];
+  let i = 0;
+  let j = 0;
+  while (i < aMerged.length && j < bMerged.length) {
+    const start = Math.max(aMerged[i].start, bMerged[j].start);
+    const end = Math.min(aMerged[i].end, bMerged[j].end);
+    if (end > start) {
+      result.push({ start, end });
+    }
+    if (aMerged[i].end < bMerged[j].end) {
+      i += 1;
+    } else {
+      j += 1;
+    }
+  }
+  return result;
+}
+function subtractMinuteIntervals(baseList, removeList) {
+  const baseMerged = mergeMinuteIntervals(baseList);
+  const remMerged = mergeMinuteIntervals(removeList);
+  if (baseMerged.length === 0) return [];
+  if (remMerged.length === 0) return baseMerged;
+  const result = [];
+  for (const base of baseMerged) {
+    let cursor = base.start;
+    for (const rem of remMerged) {
+      if (rem.end <= cursor) continue;
+      if (rem.start >= base.end) break;
+      if (rem.start > cursor) {
+        result.push({ start: cursor, end: Math.min(rem.start, base.end) });
+      }
+      cursor = Math.max(cursor, rem.end);
+      if (cursor >= base.end) break;
+    }
+    if (cursor < base.end) {
+      result.push({ start: cursor, end: base.end });
+    }
+  }
+  return result;
+}
+function totalIntervalMinutes(intervals) {
+  const merged = mergeMinuteIntervals(intervals);
+  let total = 0;
+  for (const iv of merged) {
+    total += iv.end - iv.start;
+  }
+  return total;
+}
+function resolveShiftTimeline(input) {
+  const isNight = isNightShiftSelection(input.shiftId, input.shiftName);
+  const parsedFrom = parseTimeToMinutes(input.fromTime || "");
+  const parsedTo = parseTimeToMinutes(input.toTime || "");
+  const parsedShiftStart = parseTimeToMinutes(input.shiftStartTime || "");
+  const defaultOrigin = isNight ? 20 * 60 : 9 * 60;
+  const shiftOriginMin = parsedFrom !== null ? parsedFrom : parsedShiftStart ?? defaultOrigin;
+  const slotStartHour = Math.floor((parsedShiftStart ?? defaultOrigin) / 60);
+  const slotOriginMin = slotStartHour * 60;
+  let startAbs = shiftOriginMin;
+  let endAbs = shiftOriginMin;
+  let crossesMidnight = false;
+  if (parsedFrom !== null && parsedTo !== null) {
+    startAbs = parsedFrom;
+    if (parsedTo > parsedFrom) {
+      endAbs = parsedTo;
+      crossesMidnight = false;
+    } else if (parsedTo < parsedFrom) {
+      endAbs = 1440 + parsedTo;
+      crossesMidnight = true;
+    } else {
+      endAbs = parsedFrom;
+      crossesMidnight = false;
+    }
+  } else {
+    endAbs = startAbs + DEFAULT_SCHEDULED_SHIFT_MINUTES;
+    crossesMidnight = endAbs >= 1440;
+  }
+  return {
+    isNight,
+    shiftOriginMin,
+    slotOriginMin,
+    shiftWindow: { start: startAbs, end: endAbs },
+    crossesMidnight: crossesMidnight || isNight
+  };
+}
+function mapClockMinutesToShiftTimeline(clockMin, shiftOriginMin, isOvernightContext) {
+  if (!isOvernightContext) {
+    return clockMin;
+  }
+  const rolloverBoundary = Math.max(0, shiftOriginMin - 360);
+  return clockMin < rolloverBoundary ? clockMin + 1440 : clockMin;
+}
+function isLossRowCompletelyBlank(row) {
+  return !String(row.startTime || "").trim() && !String(row.endTime || "").trim() && !String(row.department || "").trim() && !String(row.concernPerson || "").trim() && !String(row.concernPersonHod || "").trim() && !String(row.lossReason || "").trim() && !String(row.detailedRemarks || "").trim();
+}
+function resolveLossIntervalOnTimeline(startTime, endTime, options = {}) {
+  const cleanStart = String(startTime || "").trim();
+  const cleanEnd = String(endTime || "").trim();
+  if (!cleanStart || !cleanEnd) {
+    return {
+      valid: false,
+      interval: null,
+      lossMinutes: 0,
+      crossesMidnight: false,
+      errorCode: "INCOMPLETE_TIME",
+      errorMessage: "Both Loss Start Time and Loss End Time are required."
+    };
+  }
+  const startMin = parseTimeToMinutes(cleanStart);
+  const endMin = parseTimeToMinutes(cleanEnd);
+  if (startMin === null || endMin === null) {
+    return {
+      valid: false,
+      interval: null,
+      lossMinutes: 0,
+      crossesMidnight: false,
+      errorCode: "INVALID_TIME_FORMAT",
+      errorMessage: "Loss Start Time and End Time must be in valid HH:mm format."
+    };
+  }
+  if (startMin === endMin) {
+    return {
+      valid: false,
+      interval: null,
+      lossMinutes: 0,
+      crossesMidnight: false,
+      errorCode: "END_BEFORE_START",
+      errorMessage: "Loss End Time must be after Loss Start Time."
+    };
+  }
+  const timeline = resolveShiftTimeline(options);
+  if (timeline.crossesMidnight) {
+    const startAbs = mapClockMinutesToShiftTimeline(startMin, timeline.shiftOriginMin, true);
+    const endAbs = mapClockMinutesToShiftTimeline(endMin, timeline.shiftOriginMin, true);
+    if (endAbs <= startAbs) {
+      return {
+        valid: false,
+        interval: null,
+        lossMinutes: 0,
+        crossesMidnight: false,
+        errorCode: "END_BEFORE_START",
+        errorMessage: `Loss End Time (${cleanEnd}) must be after Loss Start Time (${cleanStart}).`
+      };
+    }
+    const lossMinutes = endAbs - startAbs;
+    return {
+      valid: true,
+      interval: { start: startAbs, end: endAbs },
+      lossMinutes,
+      crossesMidnight: startAbs < 1440 && endAbs > 1440
+    };
+  }
+  if (endMin > startMin) {
+    return {
+      valid: true,
+      interval: { start: startMin, end: endMin },
+      lossMinutes: endMin - startMin,
+      crossesMidnight: false
+    };
+  }
+  if (startMin >= 18 * 60 && endMin <= 6 * 60) {
+    const endAbs = 1440 + endMin;
+    return {
+      valid: true,
+      interval: { start: startMin, end: endAbs },
+      lossMinutes: endAbs - startMin,
+      crossesMidnight: true
+    };
+  }
+  return {
+    valid: false,
+    interval: null,
+    lossMinutes: 0,
+    crossesMidnight: false,
+    errorCode: "END_BEFORE_START",
+    errorMessage: `Loss End Time (${cleanEnd}) must be after Loss Start Time (${cleanStart}).`
+  };
+}
+function recomputeProductionLosses(inputRows, options) {
+  const rows = [];
+  const validRows = [];
+  const issues = [];
+  const resolvedWithMeta = [];
+  let totalLossMinutes = 0;
+  inputRows.forEach((raw, idx) => {
+    const rowId = String(raw.id || `loss_${idx + 1}`).trim();
+    const isBlank = isLossRowCompletelyBlank(raw);
+    const startTime = String(raw.startTime || "").trim();
+    const endTime = String(raw.endTime || "").trim();
+    const department = String(raw.department || "").trim();
+    const concernPerson = String(raw.concernPerson || "").trim();
+    const concernPersonHod = String(raw.concernPersonHod || "").trim();
+    const lossReason = String(raw.lossReason || "").trim();
+    const detailedRemarks = String(raw.detailedRemarks || "").trim();
+    if (isBlank) {
+      rows.push({
+        id: rowId,
+        srNo: idx + 1,
+        lossDate: options.reportDate,
+        startTime: "",
+        endTime: "",
+        lossMinutes: 0,
+        lossDurationFormatted: "00:00",
+        crossesMidnight: false,
+        departmentId: raw.departmentId ? String(raw.departmentId).trim() : "",
+        department: "",
+        concernPerson: "",
+        concernPersonHod: "",
+        lossReason: "",
+        detailedRemarks: ""
+      });
+      return;
+    }
+    const resolved = resolveLossIntervalOnTimeline(startTime, endTime, {
+      shiftId: options.shiftId,
+      shiftName: options.shiftName,
+      fromTime: options.fromTime,
+      toTime: options.toTime
+    });
+    const entry = {
+      id: rowId,
+      srNo: idx + 1,
+      lossDate: options.reportDate,
+      startTime,
+      endTime,
+      lossMinutes: resolved.valid ? resolved.lossMinutes : 0,
+      lossDurationFormatted: resolved.valid ? formatMinutesToHHMM(resolved.lossMinutes) : "00:00",
+      crossesMidnight: resolved.valid ? resolved.crossesMidnight : false,
+      ...raw.departmentId ? { departmentId: String(raw.departmentId).trim() } : {},
+      department,
+      concernPerson,
+      concernPersonHod,
+      lossReason,
+      detailedRemarks
+    };
+    rows.push(entry);
+    if (!resolved.valid) {
+      issues.push({
+        rowId,
+        rowIndex: idx,
+        code: resolved.errorCode || "INCOMPLETE_TIME",
+        message: `Loss #${idx + 1}: ${resolved.errorMessage || "Invalid loss time range."}`
+      });
+    } else if (resolved.interval) {
+      validRows.push(entry);
+      totalLossMinutes += resolved.lossMinutes;
+      resolvedWithMeta.push({
+        rowId,
+        rowIndex: idx,
+        startTime,
+        endTime,
+        interval: resolved.interval
+      });
+    }
+  });
+  const overlappingSet = /* @__PURE__ */ new Set();
+  const sorted = [...resolvedWithMeta].sort(
+    (a, b) => a.interval.start - b.interval.start || a.interval.end - b.interval.end
+  );
+  for (let i = 1; i < sorted.length; i += 1) {
+    const prev = sorted[i - 1];
+    const curr = sorted[i];
+    if (curr.interval.start < prev.interval.end) {
+      overlappingSet.add(prev.rowId);
+      overlappingSet.add(curr.rowId);
+      if (!options.allowOverlappingLosses) {
+        issues.push({
+          rowId: curr.rowId,
+          rowIndex: curr.rowIndex,
+          code: "OVERLAPPING_LOSS",
+          message: `Loss #${curr.rowIndex + 1} (${curr.startTime}\u2013${curr.endTime}) overlaps with Loss #${prev.rowIndex + 1} (${prev.startTime}\u2013${prev.endTime}). Adjust timings or enable "Allow overlapping loss entries".`
+        });
+      }
+    }
+  }
+  const validIntervals = mergeMinuteIntervals(resolvedWithMeta.map((m) => m.interval));
+  const mergedUniqueLossMinutes = totalIntervalMinutes(validIntervals);
+  return {
+    rows,
+    validRows,
+    validIntervals,
+    totals: {
+      totalLossEvents: validRows.length,
+      totalLossMinutes,
+      totalLossTimeFormatted: formatMinutesToHHMM(totalLossMinutes),
+      mergedUniqueLossMinutes,
+      mergedUniqueLossTimeFormatted: formatMinutesToHHMM(mergedUniqueLossMinutes)
+    },
+    issues,
+    overlappingRowIds: Array.from(overlappingSet)
+  };
+}
+function classifyDprUphStatus(input) {
+  if (input.netAvailableMinutes <= 0) return "N/A";
+  if (input.actualQuantity <= 0) return "No Production";
+  if (input.standardUph === null || input.standardUph <= 0 || input.uphAchievementPercent === null) {
+    return "N/A";
+  }
+  if (input.uphAchievementPercent >= 100) return "Target Achieved";
+  if (input.uphAchievementPercent >= 90) return "Near Target";
+  return "Below Target";
+}
+function resolveShiftBreakIntervals(input) {
+  const normalized = normalizeDprShiftBreakConfig(input.breakConfig);
+  const timeline = resolveShiftTimeline(input);
+  const shiftKey = timeline.isNight ? "NIGHT" : "DAY";
+  const shiftLabel = timeline.isNight ? "Night Shift" : "Day Shift";
+  const cfg = timeline.isNight ? normalized.night : normalized.day;
+  const lunchIntervals = [];
+  const teaIntervals = [];
+  const missingBreakTimingLabels = [];
+  let unallocatedBreakMinutes = 0;
+  const lunchStartMin = parseTimeToMinutes(cfg.lunch.startTime);
+  if (cfg.lunch.durationMinutes > 0) {
+    if (lunchStartMin !== null) {
+      const startAbs = mapClockMinutesToShiftTimeline(
+        lunchStartMin,
+        timeline.shiftOriginMin,
+        timeline.crossesMidnight
+      );
+      lunchIntervals.push({ start: startAbs, end: startAbs + cfg.lunch.durationMinutes });
+    } else {
+      unallocatedBreakMinutes += cfg.lunch.durationMinutes;
+      missingBreakTimingLabels.push(`Lunch Break (${cfg.lunch.durationMinutes} min)`);
+    }
+  }
+  const teaStartMin = parseTimeToMinutes(cfg.tea.startTime);
+  if (cfg.tea.durationMinutes > 0) {
+    if (teaStartMin !== null) {
+      const startAbs = mapClockMinutesToShiftTimeline(
+        teaStartMin,
+        timeline.shiftOriginMin,
+        timeline.crossesMidnight
+      );
+      teaIntervals.push({ start: startAbs, end: startAbs + cfg.tea.durationMinutes });
+    } else {
+      unallocatedBreakMinutes += cfg.tea.durationMinutes;
+      missingBreakTimingLabels.push(`Tea Break (${cfg.tea.durationMinutes} min)`);
+    }
+  }
+  const allConfiguredBreakIntervals = mergeMinuteIntervals([...lunchIntervals, ...teaIntervals]);
+  return {
+    shiftKey,
+    shiftLabel,
+    lunchConfiguredDuration: cfg.lunch.durationMinutes,
+    teaConfiguredDuration: cfg.tea.durationMinutes,
+    lunchStartTime: lunchStartMin !== null ? cfg.lunch.startTime : "",
+    teaStartTime: teaStartMin !== null ? cfg.tea.startTime : "",
+    lunchIntervals,
+    teaIntervals,
+    allConfiguredBreakIntervals,
+    unallocatedBreakMinutes,
+    missingBreakTimingLabels
+  };
+}
+function calculateDprUphAnalysis(input) {
+  const timeline = resolveShiftTimeline({
+    shiftId: input.shiftId,
+    shiftName: input.shiftName,
+    fromTime: input.fromTime,
+    toTime: input.toTime,
+    shiftStartTime: input.shiftStartTime
+  });
+  const shiftWindowList = timeline.shiftWindow.end > timeline.shiftWindow.start ? [timeline.shiftWindow] : [];
+  const scheduledShiftMinutes = totalIntervalMinutes(shiftWindowList);
+  const breaks = resolveShiftBreakIntervals({
+    shiftId: input.shiftId,
+    shiftName: input.shiftName,
+    fromTime: input.fromTime,
+    toTime: input.toTime,
+    shiftStartTime: input.shiftStartTime,
+    breakConfig: input.breakConfig
+  });
+  const lossesComputed = recomputeProductionLosses(input.productionLosses || [], {
+    reportDate: input.reportDate,
+    shiftId: input.shiftId,
+    shiftName: input.shiftName,
+    fromTime: input.fromTime,
+    toTime: input.toTime,
+    allowOverlappingLosses: input.allowOverlappingLosses
+  });
+  const mergedLossIntervals = lossesComputed.validIntervals;
+  const lunchInShift = intersectMinuteIntervals(shiftWindowList, breaks.lunchIntervals);
+  const teaInShift = intersectMinuteIntervals(shiftWindowList, breaks.teaIntervals);
+  const configuredBreaksInShift = mergeMinuteIntervals([...lunchInShift, ...teaInShift]);
+  const allocatedBreakMinutesInShift = totalIntervalMinutes(configuredBreaksInShift);
+  const lunchBreakMinutesForSummary = breaks.lunchStartTime !== "" ? totalIntervalMinutes(lunchInShift) : Math.min(breaks.lunchConfiguredDuration, scheduledShiftMinutes);
+  const teaBreakMinutesForSummary = breaks.teaStartTime !== "" ? totalIntervalMinutes(teaInShift) : Math.min(
+    breaks.teaConfiguredDuration,
+    Math.max(0, scheduledShiftMinutes - lunchBreakMinutesForSummary)
+  );
+  const rawTotalBreakBeforeCap = allocatedBreakMinutesInShift + breaks.unallocatedBreakMinutes;
+  const totalScheduledBreakMinutes = Math.min(scheduledShiftMinutes, rawTotalBreakBeforeCap);
+  const rawDowntimeInShift = intersectMinuteIntervals(shiftWindowList, mergedLossIntervals);
+  const rawDowntimeInShiftMinutes = totalIntervalMinutes(rawDowntimeInShift);
+  const downtimeOverlappingBreak = intersectMinuteIntervals(
+    rawDowntimeInShift,
+    configuredBreaksInShift
+  );
+  const downtimeOverlappingBreakMinutes = totalIntervalMinutes(downtimeOverlappingBreak);
+  const effectiveDowntimeIntervalsInShift = subtractMinuteIntervals(
+    rawDowntimeInShift,
+    configuredBreaksInShift
+  );
+  const effectiveDowntimeMinutes = totalIntervalMinutes(effectiveDowntimeIntervalsInShift);
+  const netAvailableAfterConfigured = totalIntervalMinutes(
+    subtractMinuteIntervals(
+      shiftWindowList,
+      mergeMinuteIntervals([...configuredBreaksInShift, ...effectiveDowntimeIntervalsInShift])
+    )
+  );
+  const shiftNetAvailableMinutes = Math.max(
+    0,
+    netAvailableAfterConfigured - breaks.unallocatedBreakMinutes
+  );
+  const shiftNetAvailableHours = shiftNetAvailableMinutes / 60;
+  const breakSummary = {
+    shiftId: breaks.shiftKey,
+    shiftLabel: breaks.shiftLabel,
+    lunchBreakMinutes: lunchBreakMinutesForSummary,
+    lunchStartTime: breaks.lunchStartTime,
+    teaBreakMinutes: teaBreakMinutesForSummary,
+    teaStartTime: breaks.teaStartTime,
+    totalScheduledBreakMinutes,
+    allocatedBreakMinutesInShift,
+    unallocatedBreakMinutes: breaks.unallocatedBreakMinutes,
+    hasExactBreakTimings: breaks.missingBreakTimingLabels.length === 0,
+    missingBreakTimingLabels: breaks.missingBreakTimingLabels,
+    scheduledShiftMinutes,
+    rawDowntimeInShiftMinutes,
+    downtimeOverlappingBreakMinutes,
+    effectiveDowntimeMinutes,
+    netAvailableProductionMinutes: shiftNetAvailableMinutes,
+    netAvailableProductionHours: roundTo2Decimals(shiftNetAvailableHours),
+    netAvailableFormatted: formatMinutesToHHMM(shiftNetAvailableMinutes)
+  };
+  const slotMetas = getDprHourlySlotsForShift(
+    input.shiftId,
+    input.shiftName,
+    input.shiftStartTime
+  );
+  const slotTimeBreakdown = slotMetas.map((meta, idx) => {
+    const slotStartAbs = timeline.slotOriginMin + idx * 60;
+    const slotEndAbs = slotStartAbs + 60;
+    const slotInterval = [{ start: slotStartAbs, end: slotEndAbs }];
+    const activeSlotWindow = intersectMinuteIntervals(slotInterval, shiftWindowList);
+    const scheduledMinutes = totalIntervalMinutes(activeSlotWindow);
+    const lunchInSlot = intersectMinuteIntervals(activeSlotWindow, breaks.lunchIntervals);
+    const teaInSlot = intersectMinuteIntervals(activeSlotWindow, breaks.teaIntervals);
+    const allBreaksInSlot = mergeMinuteIntervals([...lunchInSlot, ...teaInSlot]);
+    const lunchBreakMinutes = totalIntervalMinutes(lunchInSlot);
+    const teaBreakMinutes = totalIntervalMinutes(teaInSlot);
+    const scheduledBreakMinutes = totalIntervalMinutes(allBreaksInSlot);
+    const rawLossInSlot = intersectMinuteIntervals(activeSlotWindow, mergedLossIntervals);
+    const rawLossMinutes = totalIntervalMinutes(rawLossInSlot);
+    const lossOverlapWithBreak = intersectMinuteIntervals(rawLossInSlot, allBreaksInSlot);
+    const lossOverlapWithBreakMinutes = totalIntervalMinutes(lossOverlapWithBreak);
+    const effectiveLossInSlot = subtractMinuteIntervals(rawLossInSlot, allBreaksInSlot);
+    const productionLossMinutes = totalIntervalMinutes(effectiveLossInSlot);
+    const netAvailableIntervals = subtractMinuteIntervals(
+      activeSlotWindow,
+      mergeMinuteIntervals([...allBreaksInSlot, ...effectiveLossInSlot])
+    );
+    const netAvailableMinutes = totalIntervalMinutes(netAvailableIntervals);
+    return {
+      slotKey: meta.key,
+      slotLabel: meta.label,
+      shortLabel: meta.shortLabel,
+      scheduledMinutes,
+      lunchBreakMinutes,
+      teaBreakMinutes,
+      scheduledBreakMinutes,
+      rawLossMinutes,
+      lossOverlapWithBreakMinutes,
+      productionLossMinutes,
+      netAvailableMinutes
+    };
+  });
+  const activeModels = input.hourlyRows.filter(
+    (row) => row.modelName.trim() !== "" || row.uph !== null || DPR_HOURLY_SLOT_KEYS.some((k) => row.slots[k] !== null)
+  );
+  const lineActiveSlotKeys = /* @__PURE__ */ new Set();
+  const models = activeModels.map((row, modelIdx) => {
+    const standardUph = row.uph !== null && Number.isFinite(row.uph) && row.uph >= 0 ? row.uph : null;
+    let activeSlotCount = 0;
+    let modelScheduledMin = 0;
+    let modelBreakMin = 0;
+    let modelLossMin = 0;
+    let modelNetMin = 0;
+    let modelActualQty = 0;
+    let modelExpectedQtyRaw = 0;
+    const hourlyMetrics = slotTimeBreakdown.map((slotInfo) => {
+      const rawSlotVal = row.slots[slotInfo.slotKey];
+      const hasEntry = rawSlotVal !== null && rawSlotVal !== void 0;
+      const actualQuantity = hasEntry ? Number(rawSlotVal) || 0 : 0;
+      const netAvailableMinutes = slotInfo.netAvailableMinutes;
+      const netAvailableHoursExact = netAvailableMinutes / 60;
+      const expectedQuantityExact = standardUph !== null && standardUph > 0 && netAvailableMinutes > 0 ? standardUph * netAvailableHoursExact : 0;
+      const actualUphExact = netAvailableMinutes > 0 ? actualQuantity / netAvailableHoursExact : null;
+      const uphAchievementPercentExact = actualUphExact !== null && standardUph !== null && standardUph > 0 ? actualUphExact / standardUph * 100 : null;
+      const uphDifferenceExact = actualUphExact !== null && standardUph !== null && standardUph > 0 ? actualUphExact - standardUph : null;
+      const status = classifyDprUphStatus({
+        netAvailableMinutes,
+        actualQuantity,
+        standardUph,
+        uphAchievementPercent: uphAchievementPercentExact
+      });
+      if (hasEntry) {
+        activeSlotCount += 1;
+        lineActiveSlotKeys.add(slotInfo.slotKey);
+        modelScheduledMin += slotInfo.scheduledMinutes;
+        modelBreakMin += slotInfo.scheduledBreakMinutes;
+        modelLossMin += slotInfo.productionLossMinutes;
+        modelNetMin += netAvailableMinutes;
+        modelActualQty += actualQuantity;
+        modelExpectedQtyRaw += expectedQuantityExact;
+      }
+      return {
+        slotKey: slotInfo.slotKey,
+        slotLabel: slotInfo.slotLabel,
+        shortLabel: slotInfo.shortLabel,
+        hasProductionEntry: hasEntry,
+        standardUph,
+        actualQuantity: roundTo2Decimals(actualQuantity),
+        scheduledMinutes: slotInfo.scheduledMinutes,
+        lunchBreakMinutes: slotInfo.lunchBreakMinutes,
+        teaBreakMinutes: slotInfo.teaBreakMinutes,
+        scheduledBreakMinutes: slotInfo.scheduledBreakMinutes,
+        rawLossMinutes: slotInfo.rawLossMinutes,
+        lossOverlapWithBreakMinutes: slotInfo.lossOverlapWithBreakMinutes,
+        productionLossMinutes: slotInfo.productionLossMinutes,
+        netAvailableMinutes,
+        netAvailableHours: roundTo2Decimals(netAvailableHoursExact),
+        expectedQuantity: roundTo2Decimals(expectedQuantityExact),
+        actualUph: actualUphExact !== null ? roundTo2Decimals(actualUphExact) : null,
+        uphAchievementPercent: uphAchievementPercentExact !== null ? roundTo2Decimals(uphAchievementPercentExact) : null,
+        uphDifference: uphDifferenceExact !== null ? roundTo2Decimals(uphDifferenceExact) : null,
+        status
+      };
+    });
+    let adjustedModelBreakMin = modelBreakMin;
+    let adjustedModelNetMin = modelNetMin;
+    let adjustedModelExpectedQty = modelExpectedQtyRaw;
+    if (breaks.unallocatedBreakMinutes > 0 && activeSlotCount > 0 && activeModels.length === 1) {
+      const deduct = Math.min(breaks.unallocatedBreakMinutes, adjustedModelNetMin);
+      adjustedModelBreakMin += deduct;
+      adjustedModelNetMin = Math.max(0, adjustedModelNetMin - deduct);
+      adjustedModelExpectedQty = standardUph !== null && standardUph > 0 && adjustedModelNetMin > 0 ? standardUph * (adjustedModelNetMin / 60) : 0;
+    }
+    const modelNetHoursExact = adjustedModelNetMin / 60;
+    const modelActualUphExact = adjustedModelNetMin > 0 ? modelActualQty / modelNetHoursExact : null;
+    const modelAchievementExact = modelActualUphExact !== null && standardUph !== null && standardUph > 0 ? modelActualUphExact / standardUph * 100 : null;
+    const modelDiffExact = modelActualUphExact !== null && standardUph !== null && standardUph > 0 ? modelActualUphExact - standardUph : null;
+    return {
+      rowId: row.id,
+      srNo: modelIdx + 1,
+      modelName: row.modelName.trim() || `Model #${modelIdx + 1}`,
+      standardUph,
+      activeSlotCount,
+      totalScheduledMinutes: modelScheduledMin,
+      totalScheduledBreakMinutes: adjustedModelBreakMin,
+      totalProductionLossMinutes: modelLossMin,
+      netAvailableMinutes: adjustedModelNetMin,
+      netAvailableHours: roundTo2Decimals(modelNetHoursExact),
+      totalExpectedQuantity: roundTo2Decimals(adjustedModelExpectedQty),
+      totalActualQuantity: roundTo2Decimals(modelActualQty),
+      actualUph: modelActualUphExact !== null ? roundTo2Decimals(modelActualUphExact) : null,
+      uphAchievementPercent: modelAchievementExact !== null ? roundTo2Decimals(modelAchievementExact) : null,
+      uphDifference: modelDiffExact !== null ? roundTo2Decimals(modelDiffExact) : null,
+      status: classifyDprUphStatus({
+        netAvailableMinutes: adjustedModelNetMin,
+        actualQuantity: modelActualQty,
+        standardUph,
+        uphAchievementPercent: modelAchievementExact
+      }),
+      hourlyMetrics
+    };
+  });
+  const hasAnyActiveSlot = lineActiveSlotKeys.size > 0;
+  let overallApplicableBreakMinutes = 0;
+  let overallApplicableDowntimeMinutes = 0;
+  let overallApplicableNetMinutes = 0;
+  if (hasAnyActiveSlot) {
+    for (const slotInfo of slotTimeBreakdown) {
+      if (!lineActiveSlotKeys.has(slotInfo.slotKey)) continue;
+      overallApplicableBreakMinutes += slotInfo.scheduledBreakMinutes;
+      overallApplicableDowntimeMinutes += slotInfo.productionLossMinutes;
+      overallApplicableNetMinutes += slotInfo.netAvailableMinutes;
+    }
+    if (breaks.unallocatedBreakMinutes > 0) {
+      const deduct = Math.min(breaks.unallocatedBreakMinutes, overallApplicableNetMinutes);
+      overallApplicableBreakMinutes += deduct;
+      overallApplicableNetMinutes = Math.max(0, overallApplicableNetMinutes - deduct);
+    }
+  } else {
+    overallApplicableBreakMinutes = totalScheduledBreakMinutes;
+    overallApplicableDowntimeMinutes = effectiveDowntimeMinutes;
+    overallApplicableNetMinutes = shiftNetAvailableMinutes;
+  }
+  const totalActualQuantityExact = models.reduce((sum, m) => sum + m.totalActualQuantity, 0);
+  let totalExpectedQuantityExact = 0;
+  let hasAnyPositiveTargetUph = false;
+  if (breaks.unallocatedBreakMinutes > 0 && activeModels.length > 1 && hasAnyActiveSlot) {
+    const totalRawModelNet = models.reduce((sum, m) => sum + m.netAvailableMinutes, 0);
+    const scaleFactor = totalRawModelNet > 0 ? Math.max(0, totalRawModelNet - breaks.unallocatedBreakMinutes) / totalRawModelNet : 0;
+    for (const m of models) {
+      if (m.standardUph !== null && m.standardUph > 0) {
+        hasAnyPositiveTargetUph = true;
+        totalExpectedQuantityExact += m.standardUph * (m.netAvailableMinutes * scaleFactor / 60);
+      }
+    }
+  } else {
+    for (const m of models) {
+      if (m.standardUph !== null && m.standardUph > 0) {
+        hasAnyPositiveTargetUph = true;
+        totalExpectedQuantityExact += m.standardUph * (m.netAvailableMinutes / 60);
+      }
+    }
+  }
+  const overallNetHoursExact = overallApplicableNetMinutes / 60;
+  const overallActualUphExact = overallApplicableNetMinutes > 0 ? totalActualQuantityExact / overallNetHoursExact : null;
+  const overallStandardUphExact = overallApplicableNetMinutes > 0 && hasAnyPositiveTargetUph ? totalExpectedQuantityExact / overallNetHoursExact : null;
+  const overallAchievementExact = overallActualUphExact !== null && overallStandardUphExact !== null && overallStandardUphExact > 0 ? overallActualUphExact / overallStandardUphExact * 100 : null;
+  const overallDiffExact = overallActualUphExact !== null && overallStandardUphExact !== null && overallStandardUphExact > 0 ? overallActualUphExact - overallStandardUphExact : null;
+  const overall = {
+    standardUph: overallStandardUphExact !== null ? roundTo2Decimals(overallStandardUphExact) : null,
+    actualUph: overallActualUphExact !== null ? roundTo2Decimals(overallActualUphExact) : null,
+    totalExpectedQuantity: roundTo2Decimals(totalExpectedQuantityExact),
+    totalActualQuantity: roundTo2Decimals(totalActualQuantityExact),
+    totalScheduledBreakMinutes: overallApplicableBreakMinutes,
+    totalProductionDowntimeMinutes: overallApplicableDowntimeMinutes,
+    netAvailableProductionMinutes: overallApplicableNetMinutes,
+    netAvailableProductionHours: roundTo2Decimals(overallNetHoursExact),
+    netAvailableFormatted: formatMinutesToHHMM(overallApplicableNetMinutes),
+    overallUphAchievementPercent: overallAchievementExact !== null ? roundTo2Decimals(overallAchievementExact) : null,
+    uphDifference: overallDiffExact !== null ? roundTo2Decimals(overallDiffExact) : null,
+    status: classifyDprUphStatus({
+      netAvailableMinutes: overallApplicableNetMinutes,
+      actualQuantity: totalActualQuantityExact,
+      standardUph: overallStandardUphExact,
+      uphAchievementPercent: overallAchievementExact
+    })
+  };
+  return {
+    breakSummary,
+    overall,
+    models,
+    slotTimeBreakdown
+  };
+}
+function normalizeDuplicateSegment(value) {
+  return String(value || "").trim().toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_-]/g, "");
+}
+function buildDprDuplicateKey(reportDate, productionLine, shiftId) {
+  const cleanDate = String(reportDate || "").trim();
+  const cleanLine = normalizeDuplicateSegment(productionLine);
+  const cleanShift = normalizeDuplicateSegment(shiftId);
+  return `${cleanDate}__${cleanLine}__${cleanShift}`;
+}
+function collectModelNamesIndex(hourlyRows, summaryRows) {
+  const seen = /* @__PURE__ */ new Map();
+  for (const row of hourlyRows) {
+    const name = row.modelName.trim();
+    if (name && !seen.has(name.toLowerCase())) {
+      seen.set(name.toLowerCase(), name);
+    }
+  }
+  for (const row of summaryRows) {
+    const name = row.model.trim();
+    if (name && !seen.has(name.toLowerCase())) {
+      seen.set(name.toLowerCase(), name);
+    }
+  }
+  return Array.from(seen.values());
+}
+
+// serverDpr.ts
+var DPR_COLLECTION = "production_reports";
+var DPR_BREAK_CONFIG_COLLECTION = "system_settings";
+var DPR_BREAK_CONFIG_DOC_ID = "dpr_shift_breaks";
+var DPR_SUPER_ADMIN_ONLY_PHASE = true;
+var DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+var TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+function isValidCalendarDate(dateStr) {
+  if (!DATE_REGEX.test(dateStr)) return false;
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+var NullableNonNegativeNumber = z7.union([z7.number(), z7.null(), z7.undefined()]).refine(
+  (val) => val === null || val === void 0 || Number.isFinite(val) && val >= 0 && val <= 1e7,
+  { message: "Quantity values must be non-negative numbers." }
+);
+var NonNegativeIntSchema = z7.number({ message: "Manpower values must be valid numbers." }).refine((val) => Number.isFinite(val) && Number.isInteger(val) && val >= 0 && val <= 1e5, {
+  message: "Manpower values must be non-negative whole numbers."
+});
+var NonNegativeSummaryNumberSchema = z7.number({ message: "Summary values must be valid numbers." }).refine((val) => Number.isFinite(val) && val >= 0 && val <= 1e7, {
+  message: "Summary values must be non-negative numbers."
+});
+var OptionalTimeStringSchema = z7.string().trim().refine((v) => v === "" || TIME_REGEX.test(v), {
+  message: "Time must be blank or in HH:mm format."
+});
+var DprBreakWindowSchema = z7.object({
+  startTime: OptionalTimeStringSchema.default(""),
+  durationMinutes: z7.number({ message: "Break duration must be a number." }).refine((v) => Number.isFinite(v) && Number.isInteger(v) && v >= 0 && v <= 180, {
+    message: "Break duration must be a whole number between 0 and 180 minutes."
+  })
+});
+var DprShiftBreakConfigSchema = z7.object({
+  day: z7.object({
+    lunch: DprBreakWindowSchema,
+    tea: DprBreakWindowSchema
+  }),
+  night: z7.object({
+    lunch: DprBreakWindowSchema,
+    tea: DprBreakWindowSchema
+  })
+});
+var DprProductionLossInputSchema = z7.object({
+  id: z7.string().trim().max(80).optional(),
+  srNo: z7.number().int().positive().max(500).optional(),
+  lossDate: z7.string().trim().refine((v) => v === "" || isValidCalendarDate(v), {
+    message: "Loss Date must be a valid YYYY-MM-DD date."
+  }).optional(),
+  startTime: OptionalTimeStringSchema.default(""),
+  endTime: OptionalTimeStringSchema.default(""),
+  departmentId: z7.string().trim().max(120).optional().default(""),
+  department: z7.string().trim().max(120).optional().default(""),
+  concernPerson: z7.string().trim().max(120).optional().default(""),
+  concernPersonHod: z7.string().trim().max(120).optional().default(""),
+  lossReason: z7.string().trim().max(200).optional().default(""),
+  detailedRemarks: z7.string().trim().max(500).optional().default("")
+});
+var HourlySlotsInputSchema = z7.object({
+  h09_10: NullableNonNegativeNumber.optional(),
+  h10_11: NullableNonNegativeNumber.optional(),
+  h11_12: NullableNonNegativeNumber.optional(),
+  h12_13: NullableNonNegativeNumber.optional(),
+  h13_14: NullableNonNegativeNumber.optional(),
+  h14_15: NullableNonNegativeNumber.optional(),
+  h15_16: NullableNonNegativeNumber.optional(),
+  h16_17: NullableNonNegativeNumber.optional(),
+  h17_18: NullableNonNegativeNumber.optional(),
+  h18_19: NullableNonNegativeNumber.optional(),
+  h19_20: NullableNonNegativeNumber.optional(),
+  h20_21: NullableNonNegativeNumber.optional(),
+  h21_22: NullableNonNegativeNumber.optional()
+}).strict();
+var DprHourlyRowInputSchema = z7.object({
+  id: z7.string().trim().max(80).optional(),
+  srNo: z7.number().int().positive().max(500).optional(),
+  modelName: z7.string().trim().max(120),
+  uph: NullableNonNegativeNumber.optional(),
+  slots: HourlySlotsInputSchema.optional(),
+  remarks: z7.string().trim().max(300).optional()
+});
+var DprSummaryRowInputSchema = z7.object({
+  id: z7.string().trim().max(80).optional(),
+  sNo: z7.number().int().positive().max(500).optional(),
+  date: z7.string().trim().refine((v) => v === "" || isValidCalendarDate(v), {
+    message: "Summary row date must be a valid YYYY-MM-DD date."
+  }),
+  model: z7.string().trim().max(120),
+  packing: NonNegativeSummaryNumberSchema,
+  input: NonNegativeSummaryNumberSchema,
+  scrap: NonNegativeSummaryNumberSchema,
+  repairing: NonNegativeSummaryNumberSchema,
+  remarks: z7.string().trim().max(300).optional()
+});
+var DprSavePayloadSchema = z7.object({
+  clientSubmissionId: z7.string().trim().min(4).max(120).optional(),
+  header: z7.object({
+    reportDate: z7.string().trim().refine(isValidCalendarDate, { message: "Valid DPR Date (YYYY-MM-DD) is required." }),
+    productionLineId: z7.string().trim().max(120).optional(),
+    productionLine: z7.string().trim().min(1, "Production Line is required.").max(120),
+    shiftId: z7.string().trim().min(1, "Shift is required.").max(80),
+    shiftName: z7.string().trim().min(1, "Shift Name is required.").max(120),
+    drafter: z7.string().trim().max(120).optional().default(""),
+    supervisor: z7.string().trim().max(120).optional().default(""),
+    hod: z7.string().trim().max(120).optional().default(""),
+    company: z7.string().trim().max(160).optional().default(""),
+    contractor: z7.string().trim().max(160).optional().default("")
+  }),
+  manpower: z7.object({
+    directManpower: NonNegativeIntSchema,
+    indirectManpower: NonNegativeIntSchema,
+    mpStatus: z7.string().trim().max(64).optional().default(""),
+    contractorDirectManpower: NonNegativeIntSchema
+  }),
+  workingStatus: z7.object({
+    fromTime: z7.string().trim().regex(TIME_REGEX, "From Time must be in HH:mm format."),
+    toTime: z7.string().trim().regex(TIME_REGEX, "To Time must be in HH:mm format."),
+    otHours: z7.number().refine((v) => Number.isFinite(v) && v >= 0 && v <= 24, {
+      message: "OT Hours must be between 0 and 24."
+    }).optional(),
+    scheduledShiftMinutes: z7.number().int().min(60).max(1440).optional(),
+    status: z7.enum(["Running", "Completed", "Stopped"]).optional().default("Completed")
+  }),
+  hourlyRows: z7.array(DprHourlyRowInputSchema).max(100, "Maximum 100 hourly production rows allowed per DPR."),
+  summaryRows: z7.array(DprSummaryRowInputSchema).max(100, "Maximum 100 production summary rows allowed per DPR."),
+  productionLosses: z7.array(DprProductionLossInputSchema).max(200, "Maximum 200 production loss entries allowed per DPR.").optional().default([]),
+  allowOverlappingLosses: z7.boolean().optional().default(false),
+  breakConfig: DprShiftBreakConfigSchema.optional()
+});
+async function canCallerAccessDpr(db, caller, action) {
+  if (caller.role === "super_admin") {
+    return true;
+  }
+  if (DPR_SUPER_ADMIN_ONLY_PHASE) {
+    return false;
+  }
+  try {
+    const [userPermSnap, rolePermSnap] = await Promise.all([
+      caller.prefetchedUserPermSnap ? Promise.resolve(caller.prefetchedUserPermSnap) : db.collection("user_permissions").doc(caller.profileDocId).get(),
+      getCachedRolePermissionsDoc(db, caller.role)
+    ]);
+    const userPermData = userPermSnap.exists ? userPermSnap.data() : void 0;
+    if (userPermData && userPermData.isCustomOverride !== false) {
+      const mod = userPermData.permissions?.production_dpr;
+      if (mod && typeof mod[action] === "boolean") {
+        return mod[action] === true && mod.view !== false;
+      }
+    }
+    const rolePermData = rolePermSnap.exists ? rolePermSnap.data : void 0;
+    if (rolePermData) {
+      const mod = rolePermData.modulePermissions?.production_dpr;
+      if (mod && typeof mod[action] === "boolean") {
+        return mod[action] === true && mod.view !== false;
+      }
+    }
+  } catch (err) {
+    console.warn("[DPR RBAC] Permission lookup failed; failing closed:", err?.message || err);
+  }
+  return false;
+}
+function generateReportNumber(reportDate, productionLine) {
+  const compactDate = reportDate.replace(/-/g, "");
+  const lineCode = productionLine.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "LINE";
+  const suffix = crypto6.randomBytes(2).toString("hex").toUpperCase();
+  return `DPR-${compactDate}-${lineCode}-${suffix}`;
+}
+function hasAnyHourlySlotValue(slots) {
+  if (!slots) return false;
+  return DPR_HOURLY_SLOT_KEYS.some((key) => {
+    const val = slots[key];
+    return val !== null && val !== void 0;
+  });
+}
+function validateRowSemantics(hourlyRows, summaryRows) {
+  for (let i = 0; i < hourlyRows.length; i += 1) {
+    const row = hourlyRows[i];
+    const hasData = hasAnyHourlySlotValue(row.slots) || row.uph !== null && row.uph !== void 0;
+    if (hasData && !row.modelName.trim()) {
+      return `Hourly Production row #${i + 1} has production values but is missing a Model Name.`;
+    }
+  }
+  for (let i = 0; i < summaryRows.length; i += 1) {
+    const row = summaryRows[i];
+    const hasData = row.packing > 0 || row.input > 0 || row.scrap > 0 || row.repairing > 0;
+    if (hasData && !row.model.trim()) {
+      return `Production Summary row #${i + 1} has quantity values but is missing a Model name.`;
+    }
+  }
+  return null;
+}
+function sanitizeStoredDprDoc(id, raw) {
+  const header = raw.header || {};
+  const reportDate = String(header.reportDate || "");
+  const shiftId = String(header.shiftId || "");
+  const shiftName = String(header.shiftName || "");
+  const manpower = calculateManpowerDetails({
+    directManpower: raw.manpower?.directManpower ?? 0,
+    indirectManpower: raw.manpower?.indirectManpower ?? 0,
+    contractorDirectManpower: raw.manpower?.contractorDirectManpower ?? 0,
+    mpStatus: raw.manpower?.mpStatus ?? "Normal"
+  });
+  const workingStatus = calculateWorkingStatus({
+    fromTime: String(raw.workingStatus?.fromTime || "09:00"),
+    toTime: String(raw.workingStatus?.toTime || "17:30"),
+    status: raw.workingStatus?.status === "Completed" || raw.workingStatus?.status === "Stopped" ? raw.workingStatus.status : "Running",
+    scheduledShiftMinutes: raw.workingStatus?.scheduledShiftMinutes,
+    otHoursOverride: typeof raw.workingStatus?.otHours === "number" ? raw.workingStatus.otHours : void 0
+  });
+  const hourlyComputed = recomputeHourlyTable(Array.isArray(raw.hourlyRows) ? raw.hourlyRows : []);
+  const summaryComputed = recomputeSummaryTable(
+    Array.isArray(raw.summaryRows) ? raw.summaryRows : [],
+    reportDate
+  );
+  const allowOverlappingLosses = Boolean(raw.allowOverlappingLosses);
+  const rawLosses = Array.isArray(raw.productionLosses) ? raw.productionLosses : [];
+  const lossesComputed = recomputeProductionLosses(rawLosses, {
+    reportDate,
+    shiftId,
+    shiftName,
+    fromTime: workingStatus.fromTime,
+    toTime: workingStatus.toTime,
+    allowOverlappingLosses
+  });
+  const breakConfigSnapshot = normalizeDprShiftBreakConfig(
+    raw.breakConfigSnapshot || createDefaultDprShiftBreakConfig()
+  );
+  const uphAnalysis = calculateDprUphAnalysis({
+    reportDate,
+    shiftId,
+    shiftName,
+    fromTime: workingStatus.fromTime,
+    toTime: workingStatus.toTime,
+    hourlyRows: hourlyComputed.rows,
+    productionLosses: lossesComputed.validRows,
+    allowOverlappingLosses,
+    breakConfig: breakConfigSnapshot
+  });
+  return {
+    id,
+    reportNumber: String(raw.reportNumber || ""),
+    duplicateKey: String(
+      raw.duplicateKey || buildDprDuplicateKey(
+        reportDate,
+        String(header.productionLine || ""),
+        shiftId
+      )
+    ),
+    clientSubmissionId: raw.clientSubmissionId ? String(raw.clientSubmissionId) : void 0,
+    header: {
+      reportDate,
+      productionLineId: header.productionLineId ? String(header.productionLineId) : void 0,
+      productionLine: String(header.productionLine || ""),
+      shiftId,
+      shiftName,
+      drafter: String(header.drafter || ""),
+      supervisor: String(header.supervisor || ""),
+      hod: String(header.hod || ""),
+      company: String(header.company || ""),
+      contractor: String(header.contractor || "")
+    },
+    manpower,
+    workingStatus,
+    hourlyRows: hourlyComputed.rows,
+    hourlyTotals: hourlyComputed.totals,
+    summaryRows: summaryComputed.rows,
+    summaryTotals: summaryComputed.totals,
+    productionLosses: lossesComputed.validRows,
+    productionLossTotals: lossesComputed.totals,
+    allowOverlappingLosses,
+    breakConfigSnapshot,
+    uphAnalysis,
+    modelNamesIndex: Array.isArray(raw.modelNamesIndex) && raw.modelNamesIndex.length > 0 ? raw.modelNamesIndex.map((m) => String(m)) : collectModelNamesIndex(hourlyComputed.rows, summaryComputed.rows),
+    createdBy: String(raw.createdBy || ""),
+    createdByUid: String(raw.createdByUid || ""),
+    createdByName: raw.createdByName ? String(raw.createdByName) : void 0,
+    updatedBy: String(raw.updatedBy || ""),
+    updatedByUid: String(raw.updatedByUid || ""),
+    updatedByName: raw.updatedByName ? String(raw.updatedByName) : void 0,
+    createdAt: String(raw.createdAt || ""),
+    updatedAt: String(raw.updatedAt || "")
+  };
+}
+function registerDprRoutes(app, deps) {
+  const { db, requireVerifiedCaller } = deps;
+  const nowProvider = deps.nowProvider || (() => Date.now());
+  async function requireDprAuthorizedCaller(req, res, action, actionLabel) {
+    const caller = await requireVerifiedCaller(req, res, "*", actionLabel, {
+      prefetchUserPermission: !DPR_SUPER_ADMIN_ONLY_PHASE
+    });
+    if (!caller) return null;
+    const allowed = await canCallerAccessDpr(db, caller, action);
+    if (!allowed) {
+      await recordEnterpriseAuditEvent(db, {
+        req,
+        action: "unauthorized_access_attempt",
+        category: "SECURITY",
+        severity: "CRITICAL",
+        actorUid: caller.uid,
+        actorLoginId: caller.loginId,
+        actorRole: caller.role.toUpperCase(),
+        targetType: "PRODUCTION_DPR",
+        targetId: req.originalUrl || "/api/dpr",
+        actionSource: "DPR_RBAC_GUARD",
+        description: `User "${caller.loginId}" (${caller.role}) blocked from DPR action "${action}". Production Report (DPR) is restricted to Super Admin only.`,
+        success: false
+      });
+      res.status(403).json({
+        success: false,
+        code: "DPR_SUPER_ADMIN_ONLY",
+        error: "Forbidden: Production Report (DPR) is restricted to Super Admin only."
+      });
+      return null;
+    }
+    return caller;
+  }
+  app.get("/api/dpr", async (req, res) => {
+    const startMs = performance.now();
+    try {
+      const caller = await requireDprAuthorizedCaller(
+        req,
+        res,
+        "view",
+        "List Production Reports (DPR)"
+      );
+      if (!caller) return;
+      const search = String(req.query.search || "").trim().toLowerCase();
+      const exactDate = String(req.query.date || "").trim();
+      const fromDate = String(req.query.fromDate || "").trim();
+      const toDate = String(req.query.toDate || "").trim();
+      const productionLine = String(req.query.productionLine || "").trim().toLowerCase();
+      const shiftId = String(req.query.shiftId || "").trim().toLowerCase();
+      const parsedLimit = Number(req.query.limit || 200);
+      const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(Math.floor(parsedLimit), 1), 500) : 200;
+      const dbStart = performance.now();
+      const snap = await db.collection(DPR_COLLECTION).get();
+      recordDbOpMetric(db, {
+        operation: "QUERY",
+        collection: DPR_COLLECTION,
+        durationMs: Math.round((performance.now() - dbStart) * 100) / 100,
+        success: true,
+        recordCount: snap.docs.length,
+        correlationId: req.correlationId
+      });
+      let records = snap.docs.map(
+        (doc) => sanitizeStoredDprDoc(doc.id, doc.data() || {})
+      );
+      if (exactDate && DATE_REGEX.test(exactDate)) {
+        records = records.filter((r) => r.header.reportDate === exactDate);
+      }
+      if (fromDate && DATE_REGEX.test(fromDate)) {
+        records = records.filter((r) => r.header.reportDate >= fromDate);
+      }
+      if (toDate && DATE_REGEX.test(toDate)) {
+        records = records.filter((r) => r.header.reportDate <= toDate);
+      }
+      if (productionLine && productionLine !== "all") {
+        records = records.filter(
+          (r) => r.header.productionLine.toLowerCase() === productionLine || (r.header.productionLineId || "").toLowerCase() === productionLine
+        );
+      }
+      if (shiftId && shiftId !== "all") {
+        records = records.filter(
+          (r) => r.header.shiftId.toLowerCase() === shiftId || r.header.shiftName.toLowerCase() === shiftId
+        );
+      }
+      if (search) {
+        records = records.filter((r) => {
+          const haystack = [
+            r.reportNumber || "",
+            r.header.reportDate,
+            r.header.productionLine,
+            r.header.shiftName,
+            r.header.drafter,
+            r.header.supervisor,
+            r.header.hod,
+            r.header.company,
+            r.header.contractor,
+            ...r.modelNamesIndex
+          ].join(" ").toLowerCase();
+          return haystack.includes(search);
+        });
+      }
+      records.sort((a, b) => {
+        const dateCmp = b.header.reportDate.localeCompare(a.header.reportDate);
+        if (dateCmp !== 0) return dateCmp;
+        return b.updatedAt.localeCompare(a.updatedAt);
+      });
+      const totalMatched = records.length;
+      const sliced = records.slice(0, limit);
+      return res.json({
+        success: true,
+        totalCount: totalMatched,
+        records: sliced,
+        durationMs: Math.round(performance.now() - startMs)
+      });
+    } catch (err) {
+      recordErrorTelemetry(db, {
+        source: "BACKEND",
+        module: "Production Report (DPR)",
+        category: "DPR_LIST_ERROR",
+        severity: "CRITICAL",
+        message: err?.message || "Failed to list DPR records",
+        statusCode: 500,
+        correlationId: req.correlationId
+      });
+      if (isFirestorePermissionDeniedError(err)) {
+        return res.status(503).json({
+          success: false,
+          code: "FIRESTORE_PERMISSION_DENIED",
+          error: "Database service unavailable for Production Reports."
+        });
+      }
+      return res.status(500).json({
+        success: false,
+        code: "DPR_LIST_FAILED",
+        error: "Failed to load Production Reports."
+      });
+    }
+  });
+  async function loadPersistedBreakConfig() {
+    try {
+      const snap = await db.collection(DPR_BREAK_CONFIG_COLLECTION).doc(DPR_BREAK_CONFIG_DOC_ID).get();
+      if (snap.exists) {
+        return normalizeDprShiftBreakConfig(snap.data() || {});
+      }
+    } catch (err) {
+      console.warn("[DPR Break Config] Failed to read persisted config; using defaults:", err?.message || err);
+    }
+    return createDefaultDprShiftBreakConfig();
+  }
+  app.get("/api/dpr/break-config", async (req, res) => {
+    try {
+      const caller = await requireDprAuthorizedCaller(
+        req,
+        res,
+        "view",
+        "View DPR Shift Break Configuration"
+      );
+      if (!caller) return;
+      const breakConfig = await loadPersistedBreakConfig();
+      return res.json({ success: true, breakConfig });
+    } catch (err) {
+      recordErrorTelemetry(db, {
+        source: "BACKEND",
+        module: "Production Report (DPR)",
+        category: "DPR_BREAK_CONFIG_GET_ERROR",
+        severity: "CRITICAL",
+        message: err?.message || "Failed to load DPR break configuration",
+        statusCode: 500,
+        correlationId: req.correlationId
+      });
+      return res.status(500).json({
+        success: false,
+        code: "DPR_BREAK_CONFIG_GET_FAILED",
+        error: "Failed to load DPR shift break configuration."
+      });
+    }
+  });
+  app.put("/api/dpr/break-config", async (req, res) => {
+    try {
+      const caller = await requireDprAuthorizedCaller(
+        req,
+        res,
+        "edit",
+        "Update DPR Shift Break Configuration"
+      );
+      if (!caller) return;
+      const parsed = DprShiftBreakConfigSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          code: "VALIDATION_ERROR",
+          error: parsed.error.issues[0]?.message || "Invalid shift break configuration."
+        });
+      }
+      const nowIso = new Date(nowProvider()).toISOString();
+      const normalized = normalizeDprShiftBreakConfig({
+        ...parsed.data,
+        updatedAt: nowIso,
+        updatedBy: caller.loginId
+      });
+      const writeStart = performance.now();
+      await db.collection(DPR_BREAK_CONFIG_COLLECTION).doc(DPR_BREAK_CONFIG_DOC_ID).set(normalized);
+      recordDbOpMetric(db, {
+        operation: "WRITE",
+        collection: DPR_BREAK_CONFIG_COLLECTION,
+        durationMs: Math.round((performance.now() - writeStart) * 100) / 100,
+        success: true,
+        recordCount: 1,
+        correlationId: req.correlationId
+      });
+      await recordEnterpriseAuditEvent(db, {
+        req,
+        action: "UPDATE_DPR_BREAK_CONFIG",
+        category: "PRODUCTION",
+        severity: "INFO",
+        actorUid: caller.uid,
+        actorLoginId: caller.loginId,
+        actorRole: caller.role.toUpperCase(),
+        targetType: "PRODUCTION_DPR_CONFIG",
+        targetId: DPR_BREAK_CONFIG_DOC_ID,
+        actionSource: "DPR_MODULE",
+        description: `Updated DPR shift break schedule (Day: Lunch ${normalized.day.lunch.startTime || "unset"} ${normalized.day.lunch.durationMinutes}m / Tea ${normalized.day.tea.startTime || "unset"} ${normalized.day.tea.durationMinutes}m; Night: Lunch ${normalized.night.lunch.startTime || "unset"} ${normalized.night.lunch.durationMinutes}m / Tea ${normalized.night.tea.startTime || "unset"} ${normalized.night.tea.durationMinutes}m).`,
+        newValue: JSON.stringify(normalized),
+        success: true
+      });
+      return res.json({ success: true, breakConfig: normalized });
+    } catch (err) {
+      recordErrorTelemetry(db, {
+        source: "BACKEND",
+        module: "Production Report (DPR)",
+        category: "DPR_BREAK_CONFIG_SAVE_ERROR",
+        severity: "CRITICAL",
+        message: err?.message || "Failed to save DPR break configuration",
+        statusCode: 500,
+        correlationId: req.correlationId
+      });
+      return res.status(500).json({
+        success: false,
+        code: "DPR_BREAK_CONFIG_SAVE_FAILED",
+        error: "Failed to save DPR shift break configuration."
+      });
+    }
+  });
+  app.get("/api/dpr/:id", async (req, res) => {
+    try {
+      const caller = await requireDprAuthorizedCaller(
+        req,
+        res,
+        "view",
+        "View Production Report (DPR)"
+      );
+      if (!caller) return;
+      const id = String(req.params.id || "").trim();
+      if (!id || id.length > 160) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_DPR_ID",
+          error: "Invalid DPR record identifier."
+        });
+      }
+      const dbStart = performance.now();
+      const docSnap = await db.collection(DPR_COLLECTION).doc(id).get();
+      recordDbOpMetric(db, {
+        operation: "READ",
+        collection: DPR_COLLECTION,
+        durationMs: Math.round((performance.now() - dbStart) * 100) / 100,
+        success: true,
+        recordCount: 1,
+        correlationId: req.correlationId
+      });
+      if (!docSnap.exists) {
+        return res.status(404).json({
+          success: false,
+          code: "DPR_NOT_FOUND",
+          error: "Production Report not found."
+        });
+      }
+      const record = sanitizeStoredDprDoc(docSnap.id, docSnap.data() || {});
+      return res.json({ success: true, record });
+    } catch (err) {
+      recordErrorTelemetry(db, {
+        source: "BACKEND",
+        module: "Production Report (DPR)",
+        category: "DPR_GET_ERROR",
+        severity: "CRITICAL",
+        message: err?.message || "Failed to load DPR record",
+        statusCode: 500,
+        correlationId: req.correlationId
+      });
+      return res.status(500).json({
+        success: false,
+        code: "DPR_GET_FAILED",
+        error: "Failed to load Production Report."
+      });
+    }
+  });
+  app.post("/api/dpr", async (req, res) => {
+    try {
+      const caller = await requireDprAuthorizedCaller(
+        req,
+        res,
+        "add",
+        "Create Production Report (DPR)"
+      );
+      if (!caller) return;
+      const parsed = DprSavePayloadSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          code: "VALIDATION_ERROR",
+          error: parsed.error.issues[0]?.message || "Invalid DPR submission data."
+        });
+      }
+      const data = parsed.data;
+      const semanticError = validateRowSemantics(data.hourlyRows, data.summaryRows);
+      if (semanticError) {
+        return res.status(400).json({
+          success: false,
+          code: "VALIDATION_ERROR",
+          error: semanticError
+        });
+      }
+      const manpower = calculateManpowerDetails(data.manpower);
+      const workingStatus = calculateWorkingStatus({
+        fromTime: data.workingStatus.fromTime,
+        toTime: data.workingStatus.toTime,
+        status: data.workingStatus.status,
+        scheduledShiftMinutes: data.workingStatus.scheduledShiftMinutes,
+        otHoursOverride: data.workingStatus.otHours
+      });
+      if (typeof data.workingStatus.otHours === "number" && data.workingStatus.otHours > workingStatus.totalWorkingHours) {
+        return res.status(400).json({
+          success: false,
+          code: "VALIDATION_ERROR",
+          error: `OT Hours (${data.workingStatus.otHours}) cannot exceed Total Working Hours (${workingStatus.totalWorkingHours}).`
+        });
+      }
+      const nonBlankHourlyRows = data.hourlyRows.filter(
+        (r) => r.modelName.trim() !== "" || hasAnyHourlySlotValue(r.slots) || r.uph !== null && r.uph !== void 0 || (r.remarks || "").trim() !== ""
+      );
+      const nonBlankSummaryRows = data.summaryRows.filter(
+        (r) => r.model.trim() !== "" || r.packing > 0 || r.input > 0 || r.scrap > 0 || r.repairing > 0 || (r.remarks || "").trim() !== ""
+      );
+      const nonBlankLossRows = (data.productionLosses || []).filter(
+        (row) => !isLossRowCompletelyBlank(row)
+      );
+      const lossesComputed = recomputeProductionLosses(nonBlankLossRows, {
+        reportDate: data.header.reportDate,
+        shiftId: data.header.shiftId,
+        shiftName: data.header.shiftName,
+        fromTime: workingStatus.fromTime,
+        toTime: workingStatus.toTime,
+        allowOverlappingLosses: data.allowOverlappingLosses
+      });
+      if (lossesComputed.issues.length > 0) {
+        return res.status(400).json({
+          success: false,
+          code: "VALIDATION_ERROR",
+          error: lossesComputed.issues[0].message
+        });
+      }
+      const hourlyComputed = recomputeHourlyTable(nonBlankHourlyRows);
+      const summaryComputed = recomputeSummaryTable(nonBlankSummaryRows, data.header.reportDate);
+      const effectiveBreakConfig = data.breakConfig ? normalizeDprShiftBreakConfig(data.breakConfig) : await loadPersistedBreakConfig();
+      const uphAnalysis = calculateDprUphAnalysis({
+        reportDate: data.header.reportDate,
+        shiftId: data.header.shiftId,
+        shiftName: data.header.shiftName,
+        fromTime: workingStatus.fromTime,
+        toTime: workingStatus.toTime,
+        hourlyRows: hourlyComputed.rows,
+        productionLosses: lossesComputed.validRows,
+        allowOverlappingLosses: data.allowOverlappingLosses,
+        breakConfig: effectiveBreakConfig
+      });
+      const duplicateKey = buildDprDuplicateKey(
+        data.header.reportDate,
+        data.header.productionLine,
+        data.header.shiftId
+      );
+      const dupReadStart = performance.now();
+      const existingSnap = await db.collection(DPR_COLLECTION).get();
+      recordDbOpMetric(db, {
+        operation: "QUERY",
+        collection: DPR_COLLECTION,
+        durationMs: Math.round((performance.now() - dupReadStart) * 100) / 100,
+        success: true,
+        recordCount: existingSnap.docs.length,
+        correlationId: req.correlationId
+      });
+      for (const docSnap of existingSnap.docs) {
+        const existing = docSnap.data() || {};
+        if (data.clientSubmissionId && existing.clientSubmissionId && existing.clientSubmissionId === data.clientSubmissionId) {
+          return res.status(409).json({
+            success: false,
+            code: "DPR_DUPLICATE_SUBMISSION",
+            error: "This Production Report was already submitted. Duplicate submission prevented.",
+            existingId: docSnap.id
+          });
+        }
+        const existingKey = String(existing.duplicateKey || "") || buildDprDuplicateKey(
+          String(existing.header?.reportDate || ""),
+          String(existing.header?.productionLine || ""),
+          String(existing.header?.shiftId || "")
+        );
+        if (existingKey === duplicateKey) {
+          return res.status(409).json({
+            success: false,
+            code: "DPR_DUPLICATE_REPORT",
+            error: `A Production Report (DPR) already exists for ${data.header.productionLine} (${data.header.shiftName}) on ${data.header.reportDate}. Please edit the existing record instead.`,
+            existingId: docSnap.id
+          });
+        }
+      }
+      const nowIso = new Date(nowProvider()).toISOString();
+      const docId = `dpr_${data.header.reportDate.replace(/-/g, "")}_${crypto6.randomBytes(6).toString("hex")}`;
+      const reportNumber = generateReportNumber(
+        data.header.reportDate,
+        data.header.productionLine
+      );
+      const modelNamesIndex = collectModelNamesIndex(hourlyComputed.rows, summaryComputed.rows);
+      const record = {
+        id: docId,
+        reportNumber,
+        duplicateKey,
+        ...data.clientSubmissionId ? { clientSubmissionId: data.clientSubmissionId } : {},
+        header: {
+          reportDate: data.header.reportDate,
+          ...data.header.productionLineId ? { productionLineId: data.header.productionLineId } : {},
+          productionLine: data.header.productionLine,
+          shiftId: data.header.shiftId,
+          shiftName: data.header.shiftName,
+          drafter: data.header.drafter,
+          supervisor: data.header.supervisor,
+          hod: data.header.hod,
+          company: data.header.company,
+          contractor: data.header.contractor
+        },
+        manpower,
+        workingStatus,
+        hourlyRows: hourlyComputed.rows,
+        hourlyTotals: hourlyComputed.totals,
+        summaryRows: summaryComputed.rows,
+        summaryTotals: summaryComputed.totals,
+        productionLosses: lossesComputed.validRows,
+        productionLossTotals: lossesComputed.totals,
+        allowOverlappingLosses: Boolean(data.allowOverlappingLosses),
+        breakConfigSnapshot: effectiveBreakConfig,
+        uphAnalysis,
+        modelNamesIndex,
+        createdBy: caller.loginId,
+        createdByUid: caller.uid,
+        updatedBy: caller.loginId,
+        updatedByUid: caller.uid,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      const writeStart = performance.now();
+      await db.collection(DPR_COLLECTION).doc(docId).set(record);
+      recordDbOpMetric(db, {
+        operation: "WRITE",
+        collection: DPR_COLLECTION,
+        durationMs: Math.round((performance.now() - writeStart) * 100) / 100,
+        success: true,
+        recordCount: 1,
+        correlationId: req.correlationId
+      });
+      recordActivityTelemetry(db, {
+        actorUid: caller.uid,
+        actorLoginId: caller.loginId,
+        actorRole: caller.role.toUpperCase(),
+        action: "DPR_CREATE",
+        module: "Production Report (DPR)",
+        result: "Success",
+        correlationId: req.correlationId,
+        detail: `${reportNumber} (${data.header.reportDate} / ${data.header.productionLine} / ${data.header.shiftName})`
+      });
+      await recordEnterpriseAuditEvent(db, {
+        req,
+        action: "CREATE_DPR",
+        category: "PRODUCTION",
+        severity: "INFO",
+        actorUid: caller.uid,
+        actorLoginId: caller.loginId,
+        actorRole: caller.role.toUpperCase(),
+        targetType: "PRODUCTION_DPR",
+        targetId: docId,
+        actionSource: "DPR_MODULE",
+        description: `Created DPR ${reportNumber} for ${data.header.productionLine} (${data.header.shiftName}) on ${data.header.reportDate}. Total Qty: ${hourlyComputed.totals.grandTotalQuantity}, Total Manpower: ${manpower.totalManpower}.`,
+        newValue: JSON.stringify({
+          reportNumber,
+          reportDate: data.header.reportDate,
+          productionLine: data.header.productionLine,
+          shiftName: data.header.shiftName,
+          totalManpower: manpower.totalManpower,
+          grandTotalQuantity: hourlyComputed.totals.grandTotalQuantity,
+          totalPacking: summaryComputed.totals.totalPacking
+        }),
+        success: true
+      });
+      return res.status(201).json({
+        success: true,
+        record
+      });
+    } catch (err) {
+      recordErrorTelemetry(db, {
+        source: "BACKEND",
+        module: "Production Report (DPR)",
+        category: "DPR_CREATE_ERROR",
+        severity: "CRITICAL",
+        message: err?.message || "Failed to create DPR",
+        statusCode: 500,
+        correlationId: req.correlationId
+      });
+      return res.status(500).json({
+        success: false,
+        code: "DPR_CREATE_FAILED",
+        error: "Failed to save Production Report."
+      });
+    }
+  });
+  app.put("/api/dpr/:id", async (req, res) => {
+    try {
+      const caller = await requireDprAuthorizedCaller(
+        req,
+        res,
+        "edit",
+        "Update Production Report (DPR)"
+      );
+      if (!caller) return;
+      const id = String(req.params.id || "").trim();
+      if (!id || id.length > 160) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_DPR_ID",
+          error: "Invalid DPR record identifier."
+        });
+      }
+      const parsed = DprSavePayloadSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          code: "VALIDATION_ERROR",
+          error: parsed.error.issues[0]?.message || "Invalid DPR update data."
+        });
+      }
+      const data = parsed.data;
+      const semanticError = validateRowSemantics(data.hourlyRows, data.summaryRows);
+      if (semanticError) {
+        return res.status(400).json({
+          success: false,
+          code: "VALIDATION_ERROR",
+          error: semanticError
+        });
+      }
+      const targetRef = db.collection(DPR_COLLECTION).doc(id);
+      const targetSnap = await targetRef.get();
+      if (!targetSnap.exists) {
+        return res.status(404).json({
+          success: false,
+          code: "DPR_NOT_FOUND",
+          error: "Production Report not found."
+        });
+      }
+      const previousDoc = sanitizeStoredDprDoc(
+        targetSnap.id,
+        targetSnap.data() || {}
+      );
+      const manpower = calculateManpowerDetails(data.manpower);
+      const workingStatus = calculateWorkingStatus({
+        fromTime: data.workingStatus.fromTime,
+        toTime: data.workingStatus.toTime,
+        status: data.workingStatus.status,
+        scheduledShiftMinutes: data.workingStatus.scheduledShiftMinutes,
+        otHoursOverride: data.workingStatus.otHours
+      });
+      if (typeof data.workingStatus.otHours === "number" && data.workingStatus.otHours > workingStatus.totalWorkingHours) {
+        return res.status(400).json({
+          success: false,
+          code: "VALIDATION_ERROR",
+          error: `OT Hours (${data.workingStatus.otHours}) cannot exceed Total Working Hours (${workingStatus.totalWorkingHours}).`
+        });
+      }
+      const nonBlankHourlyRows = data.hourlyRows.filter(
+        (r) => r.modelName.trim() !== "" || hasAnyHourlySlotValue(r.slots) || r.uph !== null && r.uph !== void 0 || (r.remarks || "").trim() !== ""
+      );
+      const nonBlankSummaryRows = data.summaryRows.filter(
+        (r) => r.model.trim() !== "" || r.packing > 0 || r.input > 0 || r.scrap > 0 || r.repairing > 0 || (r.remarks || "").trim() !== ""
+      );
+      const nonBlankLossRows = (data.productionLosses || []).filter(
+        (row) => !isLossRowCompletelyBlank(row)
+      );
+      const lossesComputed = recomputeProductionLosses(nonBlankLossRows, {
+        reportDate: data.header.reportDate,
+        shiftId: data.header.shiftId,
+        shiftName: data.header.shiftName,
+        fromTime: workingStatus.fromTime,
+        toTime: workingStatus.toTime,
+        allowOverlappingLosses: data.allowOverlappingLosses
+      });
+      if (lossesComputed.issues.length > 0) {
+        return res.status(400).json({
+          success: false,
+          code: "VALIDATION_ERROR",
+          error: lossesComputed.issues[0].message
+        });
+      }
+      const hourlyComputed = recomputeHourlyTable(nonBlankHourlyRows);
+      const summaryComputed = recomputeSummaryTable(nonBlankSummaryRows, data.header.reportDate);
+      const effectiveBreakConfig = data.breakConfig ? normalizeDprShiftBreakConfig(data.breakConfig) : previousDoc.breakConfigSnapshot || await loadPersistedBreakConfig();
+      const uphAnalysis = calculateDprUphAnalysis({
+        reportDate: data.header.reportDate,
+        shiftId: data.header.shiftId,
+        shiftName: data.header.shiftName,
+        fromTime: workingStatus.fromTime,
+        toTime: workingStatus.toTime,
+        hourlyRows: hourlyComputed.rows,
+        productionLosses: lossesComputed.validRows,
+        allowOverlappingLosses: data.allowOverlappingLosses,
+        breakConfig: effectiveBreakConfig
+      });
+      const duplicateKey = buildDprDuplicateKey(
+        data.header.reportDate,
+        data.header.productionLine,
+        data.header.shiftId
+      );
+      if (duplicateKey !== previousDoc.duplicateKey) {
+        const allSnap = await db.collection(DPR_COLLECTION).get();
+        for (const docSnap of allSnap.docs) {
+          if (docSnap.id === id) continue;
+          const other = docSnap.data() || {};
+          const otherKey = String(other.duplicateKey || "") || buildDprDuplicateKey(
+            String(other.header?.reportDate || ""),
+            String(other.header?.productionLine || ""),
+            String(other.header?.shiftId || "")
+          );
+          if (otherKey === duplicateKey) {
+            return res.status(409).json({
+              success: false,
+              code: "DPR_DUPLICATE_REPORT",
+              error: `Another Production Report already exists for ${data.header.productionLine} (${data.header.shiftName}) on ${data.header.reportDate}.`,
+              existingId: docSnap.id
+            });
+          }
+        }
+      }
+      const nowIso = new Date(nowProvider()).toISOString();
+      const modelNamesIndex = collectModelNamesIndex(hourlyComputed.rows, summaryComputed.rows);
+      const updatedRecord = {
+        ...previousDoc,
+        id,
+        duplicateKey,
+        header: {
+          reportDate: data.header.reportDate,
+          ...data.header.productionLineId ? { productionLineId: data.header.productionLineId } : {},
+          productionLine: data.header.productionLine,
+          shiftId: data.header.shiftId,
+          shiftName: data.header.shiftName,
+          drafter: data.header.drafter,
+          supervisor: data.header.supervisor,
+          hod: data.header.hod,
+          company: data.header.company,
+          contractor: data.header.contractor
+        },
+        manpower,
+        workingStatus,
+        hourlyRows: hourlyComputed.rows,
+        hourlyTotals: hourlyComputed.totals,
+        summaryRows: summaryComputed.rows,
+        summaryTotals: summaryComputed.totals,
+        productionLosses: lossesComputed.validRows,
+        productionLossTotals: lossesComputed.totals,
+        allowOverlappingLosses: Boolean(data.allowOverlappingLosses),
+        breakConfigSnapshot: effectiveBreakConfig,
+        uphAnalysis,
+        modelNamesIndex,
+        // Preserve original creation audit metadata strictly
+        createdBy: previousDoc.createdBy,
+        createdByUid: previousDoc.createdByUid,
+        createdByName: previousDoc.createdByName,
+        createdAt: previousDoc.createdAt,
+        updatedBy: caller.loginId,
+        updatedByUid: caller.uid,
+        updatedAt: nowIso
+      };
+      const writeStart = performance.now();
+      await targetRef.set(updatedRecord);
+      recordDbOpMetric(db, {
+        operation: "WRITE",
+        collection: DPR_COLLECTION,
+        durationMs: Math.round((performance.now() - writeStart) * 100) / 100,
+        success: true,
+        recordCount: 1,
+        correlationId: req.correlationId
+      });
+      recordActivityTelemetry(db, {
+        actorUid: caller.uid,
+        actorLoginId: caller.loginId,
+        actorRole: caller.role.toUpperCase(),
+        action: "DPR_UPDATE",
+        module: "Production Report (DPR)",
+        result: "Success",
+        correlationId: req.correlationId,
+        detail: `${updatedRecord.reportNumber || id} (${data.header.reportDate} / ${data.header.productionLine})`
+      });
+      await recordEnterpriseAuditEvent(db, {
+        req,
+        action: "UPDATE_DPR",
+        category: "PRODUCTION",
+        severity: "INFO",
+        actorUid: caller.uid,
+        actorLoginId: caller.loginId,
+        actorRole: caller.role.toUpperCase(),
+        targetType: "PRODUCTION_DPR",
+        targetId: id,
+        actionSource: "DPR_MODULE",
+        description: `Updated DPR ${updatedRecord.reportNumber || id} for ${data.header.productionLine} (${data.header.shiftName}) on ${data.header.reportDate}.`,
+        oldValue: JSON.stringify({
+          reportDate: previousDoc.header.reportDate,
+          productionLine: previousDoc.header.productionLine,
+          shiftName: previousDoc.header.shiftName,
+          totalManpower: previousDoc.manpower.totalManpower,
+          grandTotalQuantity: previousDoc.hourlyTotals.grandTotalQuantity
+        }),
+        newValue: JSON.stringify({
+          reportDate: updatedRecord.header.reportDate,
+          productionLine: updatedRecord.header.productionLine,
+          shiftName: updatedRecord.header.shiftName,
+          totalManpower: updatedRecord.manpower.totalManpower,
+          grandTotalQuantity: updatedRecord.hourlyTotals.grandTotalQuantity
+        }),
+        success: true
+      });
+      return res.json({
+        success: true,
+        record: updatedRecord
+      });
+    } catch (err) {
+      recordErrorTelemetry(db, {
+        source: "BACKEND",
+        module: "Production Report (DPR)",
+        category: "DPR_UPDATE_ERROR",
+        severity: "CRITICAL",
+        message: err?.message || "Failed to update DPR",
+        statusCode: 500,
+        correlationId: req.correlationId
+      });
+      return res.status(500).json({
+        success: false,
+        code: "DPR_UPDATE_FAILED",
+        error: "Failed to update Production Report."
+      });
+    }
+  });
+  app.delete("/api/dpr/:id", async (req, res) => {
+    try {
+      const caller = await requireDprAuthorizedCaller(
+        req,
+        res,
+        "delete",
+        "Delete Production Report (DPR)"
+      );
+      if (!caller) return;
+      const id = String(req.params.id || "").trim();
+      if (!id || id.length > 160) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_DPR_ID",
+          error: "Invalid DPR record identifier."
+        });
+      }
+      const targetRef = db.collection(DPR_COLLECTION).doc(id);
+      const targetSnap = await targetRef.get();
+      if (!targetSnap.exists) {
+        return res.status(404).json({
+          success: false,
+          code: "DPR_NOT_FOUND",
+          error: "Production Report not found."
+        });
+      }
+      const existing = sanitizeStoredDprDoc(
+        targetSnap.id,
+        targetSnap.data() || {}
+      );
+      const delStart = performance.now();
+      await targetRef.delete();
+      recordDbOpMetric(db, {
+        operation: "WRITE",
+        collection: DPR_COLLECTION,
+        durationMs: Math.round((performance.now() - delStart) * 100) / 100,
+        success: true,
+        recordCount: 1,
+        correlationId: req.correlationId
+      });
+      recordActivityTelemetry(db, {
+        actorUid: caller.uid,
+        actorLoginId: caller.loginId,
+        actorRole: caller.role.toUpperCase(),
+        action: "DPR_DELETE",
+        module: "Production Report (DPR)",
+        result: "Success",
+        correlationId: req.correlationId,
+        detail: `${existing.reportNumber || id} (${existing.header.reportDate} / ${existing.header.productionLine})`
+      });
+      await recordEnterpriseAuditEvent(db, {
+        req,
+        action: "DELETE_DPR",
+        category: "PRODUCTION",
+        severity: "WARNING",
+        actorUid: caller.uid,
+        actorLoginId: caller.loginId,
+        actorRole: caller.role.toUpperCase(),
+        targetType: "PRODUCTION_DPR",
+        targetId: id,
+        actionSource: "DPR_MODULE",
+        description: `Deleted DPR ${existing.reportNumber || id} (${existing.header.reportDate} / ${existing.header.productionLine} / ${existing.header.shiftName}).`,
+        oldValue: JSON.stringify({
+          reportNumber: existing.reportNumber,
+          reportDate: existing.header.reportDate,
+          productionLine: existing.header.productionLine,
+          shiftName: existing.header.shiftName,
+          grandTotalQuantity: existing.hourlyTotals.grandTotalQuantity
+        }),
+        success: true
+      });
+      return res.json({
+        success: true,
+        deletedId: id
+      });
+    } catch (err) {
+      recordErrorTelemetry(db, {
+        source: "BACKEND",
+        module: "Production Report (DPR)",
+        category: "DPR_DELETE_ERROR",
+        severity: "CRITICAL",
+        message: err?.message || "Failed to delete DPR",
+        statusCode: 500,
+        correlationId: req.correlationId
+      });
+      return res.status(500).json({
+        success: false,
+        code: "DPR_DELETE_FAILED",
+        error: "Failed to delete Production Report."
+      });
+    }
+  });
+}
+
+// serverCompanyWifi.ts
+import crypto7 from "crypto";
+import { z as z8 } from "zod";
 var COL_WIFI_NETWORKS = "company_wifi_networks";
 var COL_WIFI_POLICIES = "company_wifi_access_policies";
 var COL_WIFI_SETTINGS = "company_wifi_settings";
@@ -15619,7 +17770,7 @@ async function bumpPolicyVersion(db, actorLabel, nowIso, patch) {
   return next;
 }
 async function writeWifiAccessLog(db, entry) {
-  const id = `wlog_${Date.now()}_${crypto6.randomBytes(3).toString("hex")}`;
+  const id = `wlog_${Date.now()}_${crypto7.randomBytes(3).toString("hex")}`;
   const doc = {
     id,
     actorUid: String(entry.actorUid || "unknown"),
@@ -15727,27 +17878,27 @@ async function enforceCompanyWifiAccess(db, req, caller, opts) {
     }
   };
 }
-var NetworkCreateSchema = z7.object({
-  networkName: z7.string().trim().min(2, "Company Wi-Fi name must be at least 2 characters.").max(80, "Company Wi-Fi name must be 80 characters or fewer."),
-  ipOrCidr: z7.string().trim().min(3, "Public IP address or CIDR range is required.").max(64),
-  status: z7.enum(["Active", "Inactive"]).default("Active")
+var NetworkCreateSchema = z8.object({
+  networkName: z8.string().trim().min(2, "Company Wi-Fi name must be at least 2 characters.").max(80, "Company Wi-Fi name must be 80 characters or fewer."),
+  ipOrCidr: z8.string().trim().min(3, "Public IP address or CIDR range is required.").max(64),
+  status: z8.enum(["Active", "Inactive"]).default("Active")
 });
-var NetworkUpdateSchema = z7.object({
-  networkName: z7.string().trim().min(2, "Company Wi-Fi name must be at least 2 characters.").max(80, "Company Wi-Fi name must be 80 characters or fewer.").optional(),
-  ipOrCidr: z7.string().trim().min(3).max(64).optional(),
-  status: z7.enum(["Active", "Inactive"]).optional()
+var NetworkUpdateSchema = z8.object({
+  networkName: z8.string().trim().min(2, "Company Wi-Fi name must be at least 2 characters.").max(80, "Company Wi-Fi name must be 80 characters or fewer.").optional(),
+  ipOrCidr: z8.string().trim().min(3).max(64).optional(),
+  status: z8.enum(["Active", "Inactive"]).optional()
 });
-var NetworkStatusSchema = z7.object({
-  status: z7.enum(["Active", "Inactive"])
+var NetworkStatusSchema = z8.object({
+  status: z8.enum(["Active", "Inactive"])
 });
-var RolePolicyUpdateSchema = z7.object({
-  accessMode: z7.enum(["RESTRICTED", "UNRESTRICTED"]),
-  allowedNetworkIds: z7.array(z7.string().trim().min(1).max(128)).max(200)
+var RolePolicyUpdateSchema = z8.object({
+  accessMode: z8.enum(["RESTRICTED", "UNRESTRICTED"]),
+  allowedNetworkIds: z8.array(z8.string().trim().min(1).max(128)).max(200)
 });
-var SettingsUpdateSchema = z7.object({
-  enforcementEnabled: z7.boolean(),
-  confirmEnable: z7.boolean().optional(),
-  trustedProxyHops: z7.number().int().min(0).max(5).optional()
+var SettingsUpdateSchema = z8.object({
+  enforcementEnabled: z8.boolean(),
+  confirmEnable: z8.boolean().optional(),
+  trustedProxyHops: z8.number().int().min(0).max(5).optional()
 });
 function registerCompanyWifiRoutes(app, deps) {
   const { db, requireVerifiedCaller } = deps;
@@ -15891,7 +18042,7 @@ function registerCompanyWifiRoutes(app, deps) {
           error: `Public IP/CIDR "${ipValidation.normalized}" is already registered as "${duplicateTarget.networkName}".`
         });
       }
-      const networkId = `wifi_${nowMs}_${crypto6.randomBytes(3).toString("hex")}`;
+      const networkId = `wifi_${nowMs}_${crypto7.randomBytes(3).toString("hex")}`;
       const newNetwork = {
         networkId,
         networkName: parsedBody.data.networkName,
@@ -16399,8 +18550,8 @@ function registerCompanyWifiRoutes(app, deps) {
 }
 
 // serverDiagnostics.ts
-import crypto7 from "crypto";
-import { z as z8 } from "zod";
+import crypto8 from "crypto";
+import { z as z9 } from "zod";
 
 // src/utils/errorRegistry.ts
 var ERROR_CODE_REGISTRY = {
@@ -16898,9 +19049,9 @@ var MAX_OCCURRENCES_STORED = 50;
 var MAX_RELATED_REQUEST_IDS = 100;
 var MAX_LIFECYCLE_EVENTS = 16;
 function generateBackendRequestId(now = /* @__PURE__ */ new Date()) {
-  const correlationUuid = crypto7.randomUUID();
+  const correlationUuid = crypto8.randomUUID();
   const { dateCompactIst } = formatUtcAndIstTimestamps(now);
-  const randHex = crypto7.randomBytes(6).toString("hex").toUpperCase();
+  const randHex = crypto8.randomBytes(6).toString("hex").toUpperCase();
   return {
     requestId: `REQ-${dateCompactIst}-${randHex}`,
     correlationUuid
@@ -16974,7 +19125,7 @@ function computeErrorFingerprint(params) {
     params.dbFailureClass,
     params.referenceIdSource
   ].join("|");
-  return crypto7.createHash("sha256").update(raw).digest("hex").slice(0, 20);
+  return crypto8.createHash("sha256").update(raw).digest("hex").slice(0, 20);
 }
 async function persistTechnicalErrorLog(params) {
   try {
@@ -17039,7 +19190,7 @@ async function persistTechnicalErrorLog(params) {
         }
       }
     }
-    const errorId = `terr_${nowMs}_${crypto7.randomBytes(4).toString("hex")}`;
+    const errorId = `terr_${nowMs}_${crypto8.randomBytes(4).toString("hex")}`;
     const relatedIds = [];
     if (cleanRequestId) relatedIds.push(cleanRequestId);
     if (cleanErrorEventId && cleanErrorEventId !== cleanRequestId) relatedIds.push(cleanErrorEventId);
@@ -17208,8 +19359,8 @@ async function isAuthorizedForTechnicalLogs(db, caller) {
   }
   return false;
 }
-var ClientDiagnosticReportSchema = z8.object({
-  errorCode: z8.enum([
+var ClientDiagnosticReportSchema = z9.object({
+  errorCode: z9.enum([
     "NET-001",
     "NET-002",
     "DB-001",
@@ -17226,17 +19377,17 @@ var ClientDiagnosticReportSchema = z8.object({
     "VAL-001",
     "SYS-999"
   ]),
-  moduleName: z8.string().trim().min(1).max(80),
-  apiEndpoint: z8.string().trim().max(160).optional(),
-  httpStatus: z8.number().int().min(0).max(599).nullable().optional(),
-  requestId: z8.string().trim().max(64).nullable().optional(),
-  errorEventId: z8.string().trim().max(64).nullable().optional(),
-  technicalMessage: z8.string().trim().min(1).max(1200),
-  rootCauseConfidence: z8.enum(["CONFIRMED", "SUSPECTED", "UNKNOWN"]).optional(),
-  rootCauseDetails: z8.string().trim().max(600).optional(),
-  exceptionType: z8.string().trim().max(80).optional(),
-  browserDeviceInfo: z8.string().trim().max(220).optional(),
-  networkFailureClass: z8.enum([
+  moduleName: z9.string().trim().min(1).max(80),
+  apiEndpoint: z9.string().trim().max(160).optional(),
+  httpStatus: z9.number().int().min(0).max(599).nullable().optional(),
+  requestId: z9.string().trim().max(64).nullable().optional(),
+  errorEventId: z9.string().trim().max(64).nullable().optional(),
+  technicalMessage: z9.string().trim().min(1).max(1200),
+  rootCauseConfidence: z9.enum(["CONFIRMED", "SUSPECTED", "UNKNOWN"]).optional(),
+  rootCauseDetails: z9.string().trim().max(600).optional(),
+  exceptionType: z9.string().trim().max(80).optional(),
+  browserDeviceInfo: z9.string().trim().max(220).optional(),
+  networkFailureClass: z9.enum([
     "INTERNET_DISCONNECTED",
     "REQUEST_TIMEOUT",
     "DNS_OR_CONNECTION_FAILURE",
@@ -17246,7 +19397,7 @@ var ClientDiagnosticReportSchema = z8.object({
     "UNKNOWN_NETWORK_REQUEST_FAILURE",
     "NONE"
   ]).optional(),
-  dbFailureClass: z8.enum([
+  dbFailureClass: z9.enum([
     "FIRESTORE_UNAVAILABLE",
     "DATABASE_CONNECTION_FAILURE",
     "PERMISSION_DENIED",
@@ -17256,14 +19407,14 @@ var ClientDiagnosticReportSchema = z8.object({
     "TIMEOUT",
     "NONE"
   ]).optional(),
-  dbOperationCategory: z8.enum(["read", "write", "transaction", "connection"]).nullable().optional(),
-  failureStage: z8.enum(["BEFORE_BACKEND", "BACKEND_PROCESSING", "DATABASE", "CLIENT_RUNTIME"]).optional(),
-  retryCount: z8.number().int().min(0).max(20).optional(),
-  extraMetadata: z8.record(z8.string(), z8.unknown()).optional()
+  dbOperationCategory: z9.enum(["read", "write", "transaction", "connection"]).nullable().optional(),
+  failureStage: z9.enum(["BEFORE_BACKEND", "BACKEND_PROCESSING", "DATABASE", "CLIENT_RUNTIME"]).optional(),
+  retryCount: z9.number().int().min(0).max(20).optional(),
+  extraMetadata: z9.record(z9.string(), z9.unknown()).optional()
 });
-var ResolutionStatusUpdateSchema = z8.object({
-  resolutionStatus: z8.enum(["OPEN", "INVESTIGATING", "RESOLVED"]),
-  resolutionNotes: z8.string().trim().max(800).optional()
+var ResolutionStatusUpdateSchema = z9.object({
+  resolutionStatus: z9.enum(["OPEN", "INVESTIGATING", "RESOLVED"]),
+  resolutionNotes: z9.string().trim().max(800).optional()
 });
 function registerDiagnosticRoutes(app, deps) {
   const { db, requireVerifiedCaller } = deps;
@@ -17288,7 +19439,7 @@ function registerDiagnosticRoutes(app, deps) {
       const d = parsed.data;
       const def = ERROR_CODE_REGISTRY[d.errorCode] || ERROR_CODE_REGISTRY["SYS-999"];
       const validatedBackendReqId = isValidReferenceId(d.requestId) && d.requestId.startsWith("REQ-") ? d.requestId : null;
-      const validatedClientEventId = isValidReferenceId(d.errorEventId) && d.errorEventId.startsWith("ERR-") ? d.errorEventId : !validatedBackendReqId ? `ERR-${formatUtcAndIstTimestamps(new Date(getNowMs())).dateCompactIst}-${crypto7.randomBytes(6).toString("hex").toUpperCase()}` : null;
+      const validatedClientEventId = isValidReferenceId(d.errorEventId) && d.errorEventId.startsWith("ERR-") ? d.errorEventId : !validatedBackendReqId ? `ERR-${formatUtcAndIstTimestamps(new Date(getNowMs())).dateCompactIst}-${crypto8.randomBytes(6).toString("hex").toUpperCase()}` : null;
       const sanitizedExtra = d.extraMetadata ? JSON.stringify(sanitizeDiagnosticObject(d.extraMetadata)) : "";
       const combinedTechnical = sanitizedExtra && sanitizedExtra !== "{}" ? `${d.technicalMessage} | meta=${sanitizedExtra}` : d.technicalMessage;
       const saved = await persistTechnicalErrorLog({
@@ -17849,19 +20000,19 @@ function resolveDashboardVisibility(params) {
 
 // server.ts
 function hashPassword(password) {
-  const salt = crypto8.randomBytes(16).toString("hex");
-  const hash = crypto8.scryptSync(password, salt, 64).toString("hex");
+  const salt = crypto9.randomBytes(16).toString("hex");
+  const hash = crypto9.scryptSync(password, salt, 64).toString("hex");
   return `${salt}:${hash}`;
 }
 function verifyPassword(password, storedHash) {
   if (!storedHash || !storedHash.includes(":")) return false;
   const [salt, expectedHash] = storedHash.split(":");
   if (!salt || !expectedHash) return false;
-  const actualHash = crypto8.scryptSync(password, salt, 64).toString("hex");
+  const actualHash = crypto9.scryptSync(password, salt, 64).toString("hex");
   const actualBuf = Buffer.from(actualHash, "hex");
   const expectedBuf = Buffer.from(expectedHash, "hex");
   if (actualBuf.length !== expectedBuf.length) return false;
-  return crypto8.timingSafeEqual(actualBuf, expectedBuf);
+  return crypto9.timingSafeEqual(actualBuf, expectedBuf);
 }
 async function syncExistingFirebaseAuthPassword(email, targetUid, newPassword, knownCurrentPassword) {
   if (typeof knownCurrentPassword !== "string" || knownCurrentPassword.length === 0) {
@@ -17927,17 +20078,17 @@ async function syncExistingFirebaseAuthPassword(email, targetUid, newPassword, k
     return { success: false, error: err?.message || "Firebase Auth sync error." };
   }
 }
-var VerifySessionInputSchema = z9.object({
-  loginId: z9.string().trim().min(1).max(64).optional(),
-  userId: z9.string().trim().min(1).max(128).optional()
+var VerifySessionInputSchema = z10.object({
+  loginId: z10.string().trim().min(1).max(64).optional(),
+  userId: z10.string().trim().min(1).max(128).optional()
 });
-var AdminSetPasswordInputSchema = z9.object({
-  targetLoginId: z9.string().trim().min(1, "targetLoginId is required.").max(64),
-  newPassword: z9.string().min(6, "Password must be at least 6 characters.").max(128),
-  mustChangePassword: z9.boolean().optional(),
-  unlockAccount: z9.boolean().optional(),
-  revokeSessions: z9.boolean().optional(),
-  currentTargetPassword: z9.string().optional()
+var AdminSetPasswordInputSchema = z10.object({
+  targetLoginId: z10.string().trim().min(1, "targetLoginId is required.").max(64),
+  newPassword: z10.string().min(6, "Password must be at least 6 characters.").max(128),
+  mustChangePassword: z10.boolean().optional(),
+  unlockAccount: z10.boolean().optional(),
+  revokeSessions: z10.boolean().optional(),
+  currentTargetPassword: z10.string().optional()
 });
 var RESERVED_CUSTOM_ROLE_ALIASES = /* @__PURE__ */ new Set([
   "superadmin",
@@ -17946,66 +20097,66 @@ var RESERVED_CUSTOM_ROLE_ALIASES = /* @__PURE__ */ new Set([
   "system",
   "super_admin_root"
 ]);
-var DynamicRoleIdSchema = z9.string().trim().min(2, "Role ID must be at least 2 characters.").max(64, "Role ID must be 64 characters or fewer.").transform((val) => deriveStrictRoleId(val)).refine((val) => VALID_ROLE_ID_REGEX.test(val), {
+var DynamicRoleIdSchema = z10.string().trim().min(2, "Role ID must be at least 2 characters.").max(64, "Role ID must be 64 characters or fewer.").transform((val) => deriveStrictRoleId(val)).refine((val) => VALID_ROLE_ID_REGEX.test(val), {
   message: "Role ID must start with a letter and contain only lowercase letters, numbers, or underscores."
 });
-var RoleDefinitionInputSchema = z9.object({
-  roleId: z9.string().trim().max(64).optional(),
-  roleName: z9.string().trim().min(2, "Role name must be at least 2 characters.").max(48, "Role name must be 48 characters or fewer."),
-  description: z9.string().trim().min(3, "Role description must be at least 3 characters.").max(500, "Role description must be 500 characters or fewer."),
-  isActive: z9.boolean().default(true),
-  defaultPermissions: z9.record(
-    z9.string(),
-    z9.object({
-      view: z9.boolean().optional(),
-      add: z9.boolean().optional(),
-      edit: z9.boolean().optional(),
-      delete: z9.boolean().optional()
+var RoleDefinitionInputSchema = z10.object({
+  roleId: z10.string().trim().max(64).optional(),
+  roleName: z10.string().trim().min(2, "Role name must be at least 2 characters.").max(48, "Role name must be 48 characters or fewer."),
+  description: z10.string().trim().min(3, "Role description must be at least 3 characters.").max(500, "Role description must be 500 characters or fewer."),
+  isActive: z10.boolean().default(true),
+  defaultPermissions: z10.record(
+    z10.string(),
+    z10.object({
+      view: z10.boolean().optional(),
+      add: z10.boolean().optional(),
+      edit: z10.boolean().optional(),
+      delete: z10.boolean().optional()
     })
   ).optional()
 });
-var CreateUserInputSchema = z9.object({
-  callerLoginId: z9.string().trim().min(1).max(64).optional(),
-  loginId: z9.string().trim().min(2, "Login ID must be at least 2 characters.").max(64).regex(/^[a-zA-Z0-9_.-]+$/, "Login ID can only contain letters, numbers, hyphens, underscores, and dots."),
-  name: z9.string().trim().min(1, "Name is required.").max(128),
-  email: z9.string().trim().email("Valid email is required.").max(128),
+var CreateUserInputSchema = z10.object({
+  callerLoginId: z10.string().trim().min(1).max(64).optional(),
+  loginId: z10.string().trim().min(2, "Login ID must be at least 2 characters.").max(64).regex(/^[a-zA-Z0-9_.-]+$/, "Login ID can only contain letters, numbers, hyphens, underscores, and dots."),
+  name: z10.string().trim().min(1, "Name is required.").max(128),
+  email: z10.string().trim().email("Valid email is required.").max(128),
   role: DynamicRoleIdSchema,
-  password: z9.string().min(6, "Password must be at least 6 characters.").max(128),
-  modulesAllowed: z9.array(z9.string().max(64)).optional(),
-  status: z9.enum(["Active", "Inactive"]).default("Active"),
-  mustChangePassword: z9.boolean().optional()
+  password: z10.string().min(6, "Password must be at least 6 characters.").max(128),
+  modulesAllowed: z10.array(z10.string().max(64)).optional(),
+  status: z10.enum(["Active", "Inactive"]).default("Active"),
+  mustChangePassword: z10.boolean().optional()
 });
-var DeleteUserInputSchema = z9.object({
-  callerLoginId: z9.string().trim().min(1).max(64).optional(),
-  targetId: z9.string().trim().min(1).max(128).optional(),
-  targetLoginId: z9.string().trim().min(1).max(64).optional()
+var DeleteUserInputSchema = z10.object({
+  callerLoginId: z10.string().trim().min(1).max(64).optional(),
+  targetId: z10.string().trim().min(1).max(128).optional(),
+  targetLoginId: z10.string().trim().min(1).max(64).optional()
 });
-var SetUserPermissionsInputSchema = z9.object({
-  callerLoginId: z9.string().trim().min(1).max(64).optional(),
-  targetId: z9.string().trim().min(1).max(128),
+var SetUserPermissionsInputSchema = z10.object({
+  callerLoginId: z10.string().trim().min(1).max(64).optional(),
+  targetId: z10.string().trim().min(1).max(128),
   role: DynamicRoleIdSchema.optional(),
-  status: z9.enum(["Active", "Inactive"]).optional(),
-  modulesAllowed: z9.array(z9.string().max(64)).optional(),
-  permissions: z9.record(
-    z9.string(),
-    z9.object({
-      view: z9.boolean().optional(),
-      add: z9.boolean().optional(),
-      edit: z9.boolean().optional(),
-      delete: z9.boolean().optional()
+  status: z10.enum(["Active", "Inactive"]).optional(),
+  modulesAllowed: z10.array(z10.string().max(64)).optional(),
+  permissions: z10.record(
+    z10.string(),
+    z10.object({
+      view: z10.boolean().optional(),
+      add: z10.boolean().optional(),
+      edit: z10.boolean().optional(),
+      delete: z10.boolean().optional()
     })
   ).optional()
 });
-var RolePermissionsInputSchema = z9.object({
-  callerLoginId: z9.string().trim().min(1).max(64).optional(),
+var RolePermissionsInputSchema = z10.object({
+  callerLoginId: z10.string().trim().min(1).max(64).optional(),
   roleId: DynamicRoleIdSchema,
-  modulePermissions: z9.record(
-    z9.string(),
-    z9.object({
-      view: z9.boolean().optional(),
-      add: z9.boolean().optional(),
-      edit: z9.boolean().optional(),
-      delete: z9.boolean().optional()
+  modulePermissions: z10.record(
+    z10.string(),
+    z10.object({
+      view: z10.boolean().optional(),
+      add: z10.boolean().optional(),
+      edit: z10.boolean().optional(),
+      delete: z10.boolean().optional()
     })
   )
 });
@@ -18302,7 +20453,7 @@ async function seedInitialAccounts(db) {
       const userRef = db.collection("user_roles").doc(docId);
       const snap = await userRef.get();
       if (!snap.exists) {
-        const randomInitialHash = hashPassword(crypto8.randomBytes(24).toString("hex"));
+        const randomInitialHash = hashPassword(crypto9.randomBytes(24).toString("hex"));
         await userRef.set({
           id: docId,
           loginId: acc.loginId,
@@ -18824,6 +20975,11 @@ function createApp(options = {}) {
     db: adminDb,
     requireVerifiedCaller
   });
+  registerDprRoutes(app, {
+    db: adminDb,
+    requireVerifiedCaller,
+    nowProvider: getNowMs
+  });
   registerMonitoringRoutes(app, {
     db: adminDb,
     requireVerifiedCaller,
@@ -19159,7 +21315,7 @@ function createApp(options = {}) {
           },
           details: `Password reset by Super Admin "${cleanCallerId}" for "${cleanTargetId}" (${targetRole}, UID: ${targetUid}, email: ${matchedFirebaseEmail}). Force next login change: ${forceChange}.`
         });
-        const resetLogId = `reset_${Date.now()}_${crypto8.randomBytes(3).toString("hex")}`;
+        const resetLogId = `reset_${Date.now()}_${crypto9.randomBytes(3).toString("hex")}`;
         await adminDb.collection("password_reset_logs").doc(resetLogId).set({
           id: resetLogId,
           targetLoginId: cleanTargetId,
@@ -19823,10 +21979,10 @@ function createApp(options = {}) {
       return res.status(500).json({ success: false, error: err?.message || "Failed to update user permissions." });
     }
   });
-  const BulkUserStatusInputSchema = z9.object({
-    userIds: z9.array(z9.string().trim().min(1)).min(1, "Select at least one user account.").max(200),
-    status: z9.enum(["Active", "Inactive"]),
-    confirmed: z9.literal(true, {
+  const BulkUserStatusInputSchema = z10.object({
+    userIds: z10.array(z10.string().trim().min(1)).min(1, "Select at least one user account.").max(200),
+    status: z10.enum(["Active", "Inactive"]),
+    confirmed: z10.literal(true, {
       message: "Explicit confirmation is required for bulk user status updates."
     })
   });

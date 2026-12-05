@@ -43,6 +43,7 @@ import { registerAttendanceRoutes } from './serverAttendance.ts';
 import { registerAttendanceHistoryRoutes } from './serverAttendanceHistory.ts';
 import { registerEmployeeRoutes } from './serverEmployees.ts';
 import { registerMasterRoutes } from './serverMasters.ts';
+import { registerDprRoutes } from './serverDpr.ts';
 import {
   getCachedRoleDefDoc,
   getCachedRolePermissionsDoc,
@@ -1301,6 +1302,12 @@ export function createApp(options: ServerAppOptions = {}) {
   registerMasterRoutes(app, {
     db: adminDb,
     requireVerifiedCaller,
+  });
+
+  registerDprRoutes(app, {
+    db: adminDb,
+    requireVerifiedCaller,
+    nowProvider: getNowMs,
   });
 
   registerMonitoringRoutes(app, {

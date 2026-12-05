@@ -15,6 +15,7 @@ export const MODULE_LOADERS: Partial<Record<NavItem, DynamicModuleLoader>> = {
   shifts: () => import('../components/ShiftManagement'),
   history: () => import('../components/AttendanceHistory'),
   reports: () => import('../components/Reports'),
+  production_dpr: () => import('../components/ProductionReportDPR'),
   user_rights: () => import('../components/UserRights'),
   audit_logs: () => import('../components/AuditLogsManagement'),
   security_management: () => import('../components/SecurityManagement'),

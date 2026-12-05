@@ -172,5 +172,38 @@ aside *::-webkit-scrollbar-button {
   animation: splashAuraPulse 3.5s ease-in-out infinite;
 }
 
+/* Production Report (DPR) A4 Landscape Print / PDF Styles */
+@page {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .dpr-print-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    page-break-inside: avoid;
+  }
+
+  .dpr-print-sheet table {
+    page-break-inside: auto;
+  }
+
+  .dpr-print-sheet tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+}
+
 
 

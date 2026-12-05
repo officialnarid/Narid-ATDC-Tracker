@@ -265,6 +265,12 @@ export const PERMISSION_MODULES: PermissionModuleItem[] = [
     category: 'Administration',
     description: 'Live APM, API/Database monitoring, QR telemetry, alerts, error & activity center (Super Admin only)',
   },
+  {
+    key: 'production_dpr',
+    label: '15. Production Report (DPR)',
+    category: 'Analytics',
+    description: 'Daily shift production report, hourly output tracking, summary, Excel/PDF export (Super Admin only in Phase 1)',
+  },
 ];
 
 // Default permissions for Super Admin (Always complete and unrestricted)
@@ -289,6 +295,7 @@ export const DEFAULT_ADMIN_PERMISSIONS: Record<string, ModulePermission> = {
   shifts: { view: true, add: true, edit: true, delete: false },
   history: { view: true, add: false, edit: true, delete: false },
   reports: { view: true, add: false, edit: false, delete: false },
+  production_dpr: { view: false, add: false, edit: false, delete: false },
   user_rights: { view: false, add: false, edit: false, delete: false },
   audit_logs: { view: false, add: false, edit: false, delete: false },
   security_management: { view: false, add: false, edit: false, delete: false },
@@ -315,6 +322,7 @@ export const DEFAULT_USER_PERMISSIONS: Record<string, ModulePermission> = {
   shifts: { view: false, add: false, edit: false, delete: false },
   history: { view: false, add: false, edit: false, delete: false },
   reports: { view: false, add: false, edit: false, delete: false },
+  production_dpr: { view: false, add: false, edit: false, delete: false },
   user_rights: { view: false, add: false, edit: false, delete: false },
   audit_logs: { view: false, add: false, edit: false, delete: false },
   security_management: { view: false, add: false, edit: false, delete: false },

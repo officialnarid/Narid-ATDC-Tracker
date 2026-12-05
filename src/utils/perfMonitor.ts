@@ -99,6 +99,7 @@ export const TAB_TO_MODULE_NAME: Record<string, string> = {
   shifts: 'Shift Management',
   history: 'Attendance History',
   reports: 'Reports & Export',
+  production_dpr: 'Production Report (DPR)',
   user_rights: 'User Rights & Permissions',
   audit_logs: 'Audit Logs & Security',
   security_management: 'Audit Logs & Security',
